@@ -21,7 +21,7 @@ import java.util.List;
 
 /**
  * The home screen's landscapes (Home Settings > Landscape): a sky gradient, a sun or moon, and soft layered hills,
- * mountains, water and their few details, from app/assets/landscapes.json (made with the design canvas). Each one is
+ * mountains, water and their few details, from app/assets/landscapes/NN.json (made with the design canvas). Each one is
  * drawn once into a bitmap, off the UI thread (render), and the home screen only draws that bitmap.
  * The shapes are in a 1920×1080 screen; paths hold only M, L, C and Z.
  */
@@ -41,41 +41,37 @@ final class Landscape {
         final List<Integer> colors = new ArrayList<>();
     }
 
-    private static List<Theme> themes;
-
-    /** All of them, read once (about 400 KB of JSON; a few tens of ms). Not on the UI thread the first time. */
-    static synchronized List<Theme> all(Context c) {
-        if (themes != null) return themes;
-        List<Theme> list = new ArrayList<>();
-        try (InputStream in = c.getAssets().open("landscapes.json")) {
+    /**
+     * One landscape, from app/assets/landscapes/NN.json (about 13 KB each: only the one drawn is read, and nothing is
+     * kept once it's drawn). Null if it can't be read. Off the UI thread.
+     */
+    static Theme load(Context c, int index) {
+        String name = String.format(java.util.Locale.ROOT, "landscapes/%02d.json", index);
+        try (InputStream in = c.getAssets().open(name)) {
             ByteArrayOutputStream b = new ByteArrayOutputStream();
             byte[] buf = new byte[16384];
             for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
-            JSONArray a = new JSONArray(new String(b.toByteArray(), StandardCharsets.UTF_8));
-            for (int i = 0; i < a.length(); i++) {
-                JSONObject o = a.getJSONObject(i);
-                Theme t = new Theme();
-                JSONArray sky = o.getJSONArray("sky");
-                for (int j = 0; j < 3; j++) t.sky[j] = Color.parseColor(sky.getString(j));
-                JSONArray orb = o.getJSONArray("orb");
-                t.orbX = (float) orb.getDouble(0);
-                t.orbY = (float) orb.getDouble(1);
-                t.orbSize = (float) orb.getDouble(2);
-                t.orbColor = color("rgba(" + orb.getString(3) + ",1)");
-                t.light = o.getBoolean("light");
-                JSONArray parts = o.getJSONArray("parts");
-                for (int j = 0; j < parts.length(); j++) {
-                    JSONArray p = parts.getJSONArray(j);
-                    t.paths.add(path(p.getString(0)));
-                    t.colors.add(color(p.getString(1)));
-                }
-                list.add(t);
+            JSONObject o = new JSONObject(new String(b.toByteArray(), StandardCharsets.UTF_8));
+            Theme t = new Theme();
+            JSONArray sky = o.getJSONArray("sky");
+            for (int j = 0; j < 3; j++) t.sky[j] = Color.parseColor(sky.getString(j));
+            JSONArray orb = o.getJSONArray("orb");
+            t.orbX = (float) orb.getDouble(0);
+            t.orbY = (float) orb.getDouble(1);
+            t.orbSize = (float) orb.getDouble(2);
+            t.orbColor = color("rgba(" + orb.getString(3) + ",1)");
+            t.light = o.getBoolean("light");
+            JSONArray parts = o.getJSONArray("parts");
+            for (int j = 0; j < parts.length(); j++) {
+                JSONArray p = parts.getJSONArray(j);
+                t.paths.add(path(p.getString(0)));
+                t.colors.add(color(p.getString(1)));
             }
+            return t;
         } catch (Exception e) {
-            AppLog.w("landscapes: " + e.getClass().getSimpleName());
+            AppLog.w("landscape " + index + ": " + e.getClass().getSimpleName());
+            return null;
         }
-        themes = list;
-        return list;
     }
 
     /** Which ones are light (dark text on them) and which dark, in the asset's order: known without reading it. */
@@ -87,9 +83,9 @@ final class Landscape {
 
     /** The landscape at `index`, `width`×`height` (16:9). Off the UI thread: a few hundred paths. Null if unknown. */
     static Bitmap render(Context c, int index, int width, int height) {
-        List<Theme> list = all(c);
-        if (index < 0 || index >= list.size() || width <= 0 || height <= 0) return null;
-        Theme t = list.get(index);
+        if (index < 0 || index >= COUNT || width <= 0 || height <= 0) return null;
+        Theme t = load(c, index);
+        if (t == null) return null;
         Bitmap bmp;
         try {
             bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
@@ -124,19 +120,17 @@ final class Landscape {
     }
 
     /**
-     * The landscape as render draws it, kept as a PNG in the cache folder: the home screen starts in a moment, where
-     * drawing takes a second or more on a slow TV. Only the one in use is kept. Off the UI thread.
+     * The home screen's background for landscape `index`, at `width`×`height`. The picture is kept as a PNG in the cache
+     * folder, so after the first time nothing is drawn: it's read straight into the GPU's memory, and the glass is
+     * made from a quarter-size copy. Only the one in use is kept. Off the UI thread. Null if it can't be made.
      */
-    static Bitmap cached(Context c, int index, int width, int height) {
+    static Backdrop backdrop(Context c, int index, int width, int height) {
         java.io.File dir = c.getCacheDir();
         String name = "landscape-" + VERSION + "-" + index + "-" + width + "x" + height + ".png";
         java.io.File file = new java.io.File(dir, name);
         if (file.isFile()) {
-            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
-            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            Bitmap b = android.graphics.BitmapFactory.decodeFile(file.getPath(), o);
-            if (b != null && b.getWidth() == width && b.getHeight() == height) return b;
-            if (b != null) b.recycle();
+            Backdrop b = fromCache(file, width, height);
+            if (b != null) return b;
         }
         Bitmap b = render(c, index, width, height);
         if (b == null) return null;
@@ -149,7 +143,26 @@ final class Landscape {
             AppLog.w("landscape: " + e.getClass().getSimpleName());
         }
         if (!part.renameTo(file) && !part.delete()) AppLog.w("landscape: cache not written");
-        return b;
+        return Backdrop.scenery(b);
+    }
+
+    private static Backdrop fromCache(java.io.File file, int width, int height) {
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inPreferredConfig = Bitmap.Config.HARDWARE;   // never in the app's own memory
+        Bitmap full = android.graphics.BitmapFactory.decodeFile(file.getPath(), o);
+        if (full == null || full.getWidth() != width || full.getHeight() != height) {
+            if (full != null) full.recycle();
+            return null;
+        }
+        android.graphics.BitmapFactory.Options s = new android.graphics.BitmapFactory.Options();
+        s.inSampleSize = 1;
+        while (width / (s.inSampleSize * 2) >= Backdrop.GW) s.inSampleSize *= 2;   // 480 wide at 1080p
+        Bitmap small = android.graphics.BitmapFactory.decodeFile(file.getPath(), s);
+        if (small == null) {
+            full.recycle();
+            return null;
+        }
+        return Backdrop.scenery(full, small);
     }
 
     /** Raised when the asset or render changes, so an older cached picture isn't used. */

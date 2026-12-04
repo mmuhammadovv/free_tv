@@ -89,6 +89,13 @@ final class Backdrop {
         return new Backdrop(gpu(full), frost, glass);
     }
 
+    /** The same from a picture already in the GPU's memory (`shown`) and a smaller copy to read the glass from. */
+    static Backdrop scenery(Bitmap shown, Bitmap source) {
+        int[] frost = reduce(source, FW, FH, 3, 3), glass = reduce(source, GW, GH, 2, 2);
+        source.recycle();
+        return new Backdrop(shown, frost, glass);
+    }
+
     /**
      * Radius of the frost's box blur for Prefs.blur(): low, medium (how it always was), high. A pick's background is
      * the frost itself, whitened or darkened as before, so the text over it reads the same at every level.

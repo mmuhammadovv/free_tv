@@ -701,8 +701,10 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             wake();
             playing.start();   // the listener allowed after the screen showed (a no-op once watching)
             data.refreshIfStale();
-            recs.refreshIfStale();
-            if (Prefs.topContent().equals(Prefs.TOP_CONTINUE)) Plex.refreshIfStale(getContext());   // a minute at most
+            // A landscape shows neither the picks nor Continue Watching: nothing is fetched or built for them here
+            // (the screensaver fetches its own picks).
+            if (scenic < 0) recs.refreshIfStale();
+            if (scenic < 0 && Prefs.topContent().equals(Prefs.TOP_CONTINUE)) Plex.refreshIfStale(getContext());   // a minute at most
             checkNotices();
             updatePalette();
             checkNight(true);
@@ -815,13 +817,13 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         data.addListener(this);
         recs.addListener(this);
         Plex.setListener(plexChanged);
-        recs.setBlur(Prefs.blur());   // Home Settings may have changed it: the backdrops are built again
+        if (scenic < 0) recs.setBlur(Prefs.blur());   // Home Settings may have changed it: the backdrops are built again
         data.refreshIfStale();
-        recs.refreshIfStale();
+        if (scenic < 0) recs.refreshIfStale();
         Photos.importInbox(getContext(), ownReady);   // photos a computer just sent
         ImmichPhotos.syncIfDue(getContext(), ownReady);   // or a new choice from the Immich server, every 6 hours
         if (tvInputs != null) tvInputs.registerCallback(inputCallback, handler);
-        observeWatch(Prefs.topContent().equals(Prefs.TOP_CONTINUE) && WatchNext.allowed(getContext()));
+        observeWatch(scenic < 0 && Prefs.topContent().equals(Prefs.TOP_CONTINUE) && WatchNext.allowed(getContext()));
         startStatus();
         handler.postDelayed(tick, 15_000);
         playing.start();
@@ -1077,8 +1079,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         Thread t = new Thread(() -> {
             Backdrop b = null;
             try {
-                Bitmap bmp = Landscape.cached(app, scenic, width, height);
-                if (bmp != null) b = Backdrop.scenery(bmp);
+                b = Landscape.backdrop(app, scenic, width, height);
             } catch (RuntimeException | OutOfMemoryError e) {
                 AppLog.w("landscape: " + e.getClass().getSimpleName());
             }
@@ -3060,7 +3061,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             // Only read when it's shown: with the picks or the clock, Continue Watching costs nothing.
             final String mode = Prefs.topContent();
             final boolean allowed = WatchNext.allowed(c);
-            final List<WatchNext.Item> w = mode.equals(Prefs.TOP_CONTINUE) ? WatchNext.load(c) : new ArrayList<>();
+            final List<WatchNext.Item> w = scenic < 0 && mode.equals(Prefs.TOP_CONTINUE) ? WatchNext.load(c) : new ArrayList<>();
             handler.post(() -> {
                 // A provider/package refresh must not cancel a drag or undo a move that was just saved.
                 boolean keepOrder = reordering || pendingOrderSaves > 0 || orderAtLoad != orderRevision;
