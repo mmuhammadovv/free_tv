@@ -17,11 +17,17 @@ import android.os.SystemClock;
 import android.service.notification.NotificationListenerService;
 import android.text.TextUtils;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * What any app is playing (title, artist or channel, the app), from the media session each app publishes for the remote's
@@ -69,6 +75,17 @@ public class NowPlaying extends NotificationListenerService {
 
     private static boolean asked;
 
+    /**
+     * The last music any app played (a session whose metadata names an artist: films and channels don't), kept in
+     * last-music.txt as "title\nartist\napp" so the line still shows it once the player stopped or closed its session.
+     */
+    private static final String LAST_FILE = "last-music.txt";
+    private static final ExecutorService DISK = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "last-music");
+        t.setDaemon(true);
+        return t;
+    });
+
     /** A screen's watch: start() when it shows, stop() when it's hidden. text is null while nothing plays. */
     static final class Watch implements MediaSessionManager.OnActiveSessionsChangedListener {
         private final Context context;
@@ -85,6 +102,10 @@ public class NowPlaying extends NotificationListenerService {
         volatile String text;
         /** The title alone (the app's package when it gives none): the line's other parts can change every second. */
         volatile String title;
+        /** True while an app plays it; false when the line shows the last music played (text then holds that). */
+        volatile boolean live;
+        private volatile String lastText, lastTitle;
+        private String saved;   // what last-music.txt holds, so the same track isn't written again
 
         Watch(Context c, Runnable changed) {
             context = c;
@@ -97,6 +118,7 @@ public class NowPlaying extends NotificationListenerService {
             try {
                 m.addOnActiveSessionsChangedListener(this, component(context), handler);
                 on = true;
+                loadLast();
                 onActiveSessionsChanged(m.getActiveSessions(component(context)));
             } catch (SecurityException e) {
                 // On, but not allowed (it was on when Original or the watchdog took it back): asked once, as Free My TV
@@ -129,9 +151,14 @@ public class NowPlaying extends NotificationListenerService {
 
         private void update() {
             String now = null, nowTitle = null;
+            boolean remembered = false;
             for (MediaController mc : controllers) {   // most recent first
                 PlaybackState s = mc.getPlaybackState();
                 int state = s == null ? PlaybackState.STATE_NONE : s.getState();
+                // A paused or stopped player still names its track: the most recent one that's music is remembered.
+                if (!remembered && state != PlaybackState.STATE_NONE && state != PlaybackState.STATE_ERROR) {
+                    remembered = remember(mc);
+                }
                 // A stream that buffers is still playing: the line doesn't blink back to the prices.
                 if (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
                         || state == PlaybackState.STATE_CONNECTING) {
@@ -142,10 +169,69 @@ public class NowPlaying extends NotificationListenerService {
                     break;
                 }
             }
-            if (Objects.equals(now, text)) return;
+            boolean isLive = now != null;
+            if (!isLive && on) {   // nothing plays: the last music, if any was ever seen
+                now = lastText;
+                nowTitle = lastTitle;
+            }
+            if (Objects.equals(now, text) && isLive == live) return;
             title = nowTitle;
             text = now;
+            live = isLive;
             changed.run();
+        }
+
+        /** Keeps mc's track as the last music when its metadata names an artist; true when it did. */
+        private boolean remember(MediaController mc) {
+            MediaMetadata m = mc.getMetadata();
+            if (m == null) return false;
+            String artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
+            if (TextUtils.isEmpty(artist)) artist = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
+            CharSequence t = m.getDescription().getTitle();
+            if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(t)) return false;
+            String line = describe(mc);
+            if (line == null) return false;
+            lastText = line;
+            lastTitle = t.toString().trim();
+            final String body = lastTitle + "\n" + line;
+            if (!body.equals(saved)) {
+                saved = body;
+                final File f = new File(context.getFilesDir(), LAST_FILE);
+                DISK.execute(() -> {
+                    File tmp = new File(f.getPath() + ".tmp");
+                    try (FileOutputStream out = new FileOutputStream(tmp)) {
+                        out.write(body.getBytes(StandardCharsets.UTF_8));
+                    } catch (Exception e) {
+                        return;
+                    }
+                    if (!tmp.renameTo(f)) tmp.delete();
+                });
+            }
+            return true;
+        }
+
+        /** Reads last-music.txt off the UI thread, then shows it if nothing plays meanwhile. */
+        private void loadLast() {
+            if (lastText != null) return;
+            final File f = new File(context.getFilesDir(), LAST_FILE);
+            DISK.execute(() -> {
+                String body;
+                try {
+                    body = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+                } catch (Exception e) {
+                    return;   // nothing played music yet
+                }
+                int nl = body.indexOf('\n');
+                if (nl <= 0 || nl == body.length() - 1) return;
+                final String t = body.substring(0, nl), line = body.substring(nl + 1);
+                handler.post(() -> {
+                    if (lastText != null) return;   // a player named one first
+                    saved = body;
+                    lastTitle = t;
+                    lastText = line;
+                    update();
+                });
+            });
         }
 
         /** "Title · Artist · App": the parts the app gives, then its name; null when there's none of them. */

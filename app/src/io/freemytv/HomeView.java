@@ -1896,7 +1896,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         // Only a new title bounces the bars and is said to TalkBack: not a subtitle some players rewrite every second (the
         // time), and not the same title again when the screen shows.
         String title = playing.title, now = playing.text;
-        if (title != null && now != null && running && playingTab != null && !title.equals(shownTitle)) {
+        if (playing.live && title != null && now != null && running && playingTab != null && !title.equals(shownTitle)) {
             shownTitle = title;
             bounceBars();
             if (readerOn()) announceForAccessibility(Ui.trf("Now playing: {what}", "what", now.replace(" · ", ", ")));
