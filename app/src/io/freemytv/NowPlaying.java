@@ -83,6 +83,12 @@ public class NowPlaying extends NotificationListenerService {
      */
     private static final String LAST_FILE = "last-music.txt", LAST_ART = "last-music.png";
     private static final int COVER = 128;
+    /** The TV's ADB, for TVs that don't let apps see the players (Watch.pollDump): one question at a time. */
+    private static final ExecutorService ADB = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "now-playing-adb");
+        t.setDaemon(true);
+        return t;
+    });
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "last-music");
         t.setDaemon(true);
@@ -115,6 +121,12 @@ public class NowPlaying extends NotificationListenerService {
         private String saved;   // what last-music.txt holds, so the same track isn't written again
         private boolean savedArt;
         private Bitmap artSource, artScaled;   // the last cover made small, so the same one isn't scaled again
+        /** Not allowed to see the players, but the TV's ADB answers: `dumpsys media_session`, every 10 s on screen. */
+        private boolean dumping;
+        private SessionDump.Track dumped;
+        private int dumpRound;
+        private boolean dumpFailedLogged;
+        private final Runnable poll = this::pollDump;
 
         Watch(Context c, Runnable changed) {
             context = c;
@@ -122,7 +134,7 @@ public class NowPlaying extends NotificationListenerService {
         }
 
         void start() {
-            if (on || !Prefs.nowPlaying()) return;   // off in Home Settings: nothing watched at all
+            if (on || dumping || !Prefs.nowPlaying()) return;   // off in Home Settings: nothing watched at all
             MediaSessionManager m = context.getSystemService(MediaSessionManager.class);
             try {
                 m.addOnActiveSessionsChangedListener(this, component(context), handler);
@@ -136,10 +148,50 @@ public class NowPlaying extends NotificationListenerService {
                     asked = true;
                     HomeMode.nowPlayingAccess(context);
                 }
+                // Meanwhile, or for good where Android refuses it (low-RAM TVs), the TV's ADB tells what plays.
+                if (Capabilities.adb(context)) {
+                    dumping = true;
+                    loadLast();
+                    pollDump();
+                }
             }
         }
 
+        /** Reads `dumpsys media_session` off the UI thread; again in 10 s while the screen shows (a minute after a failure). */
+        private void pollDump() {
+            if (!dumping) return;
+            final int round = dumpRound;
+            final String own = context.getPackageName();
+            ADB.execute(() -> {
+                SessionDump.Track t = null;
+                boolean ok;
+                try (Adb adb = Adb.connect(context, 3_000, null)) {
+                    t = SessionDump.parse(adb.shell("dumpsys media_session"), own);
+                    ok = true;
+                } catch (java.io.IOException | RuntimeException e) {
+                    ok = false;
+                }
+                final SessionDump.Track found = t;
+                final boolean worked = ok;
+                handler.post(() -> {
+                    if (!dumping || round != dumpRound) return;   // stopped, or started again since
+                    if (!worked && !dumpFailedLogged) {
+                        dumpFailedLogged = true;
+                        AppLog.w("now playing: ADB didn't answer");   // never the titles
+                    }
+                    if (worked) dumped = found;
+                    update();
+                    handler.postDelayed(poll, worked ? 10_000 : 60_000);
+                });
+            });
+        }
+
         void stop() {
+            if (dumping) {
+                dumping = false;
+                dumpRound++;
+                handler.removeCallbacks(poll);
+            }
             if (!on) return;
             on = false;
             context.getSystemService(MediaSessionManager.class).removeOnActiveSessionsChangedListener(this);
@@ -181,8 +233,21 @@ public class NowPlaying extends NotificationListenerService {
                     break;
                 }
             }
+            SessionDump.Track d = dumping && now == null ? dumped : null;
+            if (d != null) {   // from the dump: no cover
+                String line = d.title + " · " + d.artist;
+                String app = label(d.pkg);
+                if (!app.isEmpty()) line += " · " + app;
+                if (!remembered) keep(d.title, line, d.artist, null);
+                if (d.playing) {
+                    now = line;
+                    nowTitle = d.title;
+                    nowArtist = d.artist;
+                    nowArt = null;
+                }
+            }
             boolean isLive = now != null;
-            if (!isLive && on) {   // nothing plays: the last music, if any was ever seen
+            if (!isLive && (on || dumping)) {   // nothing plays: the last music, if any was ever seen
                 now = lastText;
                 nowTitle = lastTitle;
                 nowArtist = lastArtist;
@@ -206,10 +271,15 @@ public class NowPlaying extends NotificationListenerService {
             if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(t)) return false;
             String line = describe(mc);
             if (line == null) return false;
+            keep(t.toString().trim(), line, artist, cover(m));
+            return true;
+        }
+
+        /** Keeps a track as the last music, in memory and in last-music.txt (its cover beside it, when there's one). */
+        private void keep(String title, String line, String artist, Bitmap cover) {
             lastText = line;
-            lastTitle = t.toString().trim();
+            lastTitle = title;
             lastArtist = artist;
-            Bitmap cover = cover(m);
             if (cover != null || !(lastTitle + "\n" + line + "\n" + artist).equals(saved)) lastArt = cover;
             final String body = lastTitle + "\n" + line + "\n" + artist;
             if (!body.equals(saved) || (cover != null && !savedArt)) {   // the cover often comes a moment after the title
@@ -239,7 +309,6 @@ public class NowPlaying extends NotificationListenerService {
                     if (!tmp.renameTo(f)) tmp.delete();
                 });
             }
-            return true;
         }
 
         /** Reads last-music.txt off the UI thread, then shows it if nothing plays meanwhile. */
@@ -305,18 +374,24 @@ public class NowPlaying extends NotificationListenerService {
             MediaDescription d = m == null ? null : m.getDescription();
             if (d != null && !TextUtils.isEmpty(d.getTitle())) parts.add(d.getTitle().toString().trim());
             if (d != null && !TextUtils.isEmpty(d.getSubtitle())) parts.add(d.getSubtitle().toString().trim());
-            String app = labels.get(mc.getPackageName());
+            String app = label(mc.getPackageName());
+            if (!app.isEmpty() && !parts.contains(app)) parts.add(app);
+            return parts.isEmpty() ? null : TextUtils.join(" · ", parts);
+        }
+
+        /** The app's name, or "" (an app without a launcher icon is hidden from us on Android 11+). */
+        private String label(String pkg) {
+            String app = labels.get(pkg);
             if (app == null) {
                 try {
                     PackageManager pm = context.getPackageManager();
-                    app = pm.getApplicationLabel(pm.getApplicationInfo(mc.getPackageName(), 0)).toString();
+                    app = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
                 } catch (PackageManager.NameNotFoundException e) {
-                    app = "";   // an app without a launcher icon is hidden from us (Android 11+): no name to show
+                    app = "";
                 }
-                labels.put(mc.getPackageName(), app);
+                labels.put(pkg, app);
             }
-            if (!app.isEmpty() && !parts.contains(app)) parts.add(app);
-            return parts.isEmpty() ? null : TextUtils.join(" · ", parts);
+            return app;
         }
     }
 }

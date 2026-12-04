@@ -41,9 +41,8 @@ final class Capabilities {
                 return remoteButtons() ? null : Ui.tr("This TV's remote has no app buttons that Free My TV knows.");
             case NEED_OVERLAY:
                 return overlay(c) ? null : Ui.tr("This TV doesn't let apps show over other apps: the time left shows on the home screen.");
-            case NEED_LISTENER:
-                return !adb(c) ? needsAdb()
-                        : refused(c, LISTENER) ? Ui.tr("This TV doesn't let apps see what's playing.") : null;
+            case NEED_LISTENER:   // refused (low-RAM TVs), the line comes from the TV's ADB instead (SessionDump)
+                return !adb(c) ? needsAdb() : null;
             case NEED_HOME_ASSISTANT:
                 return !HomeAssistant.hasEntities()
                         ? Ui.tr("None of home_assistant_entities can be a button (see the README).")
