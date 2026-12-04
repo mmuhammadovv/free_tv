@@ -292,7 +292,9 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private BitmapShader coverShader;
     private LinearGradient coverPlain;
     private final android.graphics.Matrix coverMatrix = new android.graphics.Matrix();
-    private String musicFor, musicFit;
+    private String musicFor, musicBy, musicFit, musicWho = "";
+    /** The music line's title and artist stop at this many characters (then "…"), so a long name stays short. */
+    private static final int MUSIC_CHARS = 20;
 
     // Moving shelf apps or top buttons: hold OK, then ← → move it, OK drops it, Back cancels. The
     // lifted tile wiggles; the others slide to their new places (each slot's x offset is a spring that returns to 0).
@@ -5328,6 +5330,18 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         if (HomeData.coinCount() > 0 || playingTab != null) drawQuotes(c);
     }
 
+    /** At most `chars` characters (a word's end when one is close), then "…", and no wider than `room`. */
+    private String shortText(String text, int chars, Paint paint, float room) {
+        text = text.trim();
+        if (text.codePointCount(0, text.length()) > chars) {
+            int end = text.offsetByCodePoints(0, chars), space = text.lastIndexOf(' ', end);
+            if (space >= chars * 2 / 3) end = space;
+            text = text.substring(0, end).replaceAll("[\\s,.;:·–—-]+$", "") + "…";
+        }
+        fitPaint.set(paint);
+        return TextUtils.ellipsize(text, fitPaint, room, TextUtils.TruncateAt.END).toString();
+    }
+
     /** The landscape's top: the heading at the left; the clock, the weather and the music at the right. */
     private void drawScenicTop(Canvas c) {
         if (sHead == null) return;
@@ -5342,13 +5356,15 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         if (title == null || title.isEmpty()) return;
         // The music: a round cover, then the title and the artist (no app name, no time).
         float size = 52 * k, cy = 270 * k, base = cy + Ui.halfCap(sMusic);
-        String who = playing.artist == null || playing.artist.equals(title) ? "" : "  ·  " + playing.artist;
-        if (!title.equals(musicFor)) {   // cut to fit once per title, not on every frame
+        String artist = playing.artist == null || playing.artist.equals(title) ? null : playing.artist;
+        if (!title.equals(musicFor) || !java.util.Objects.equals(artist, musicBy)) {   // cut once per song, not per frame
             musicFor = title;
-            fitPaint.set(sMusic);
-            musicFit = TextUtils.ellipsize(title, fitPaint, 640 * k, TextUtils.TruncateAt.END).toString();
+            musicBy = artist;
+            musicFit = shortText(title, MUSIC_CHARS, sMusic, 420 * k);
+            musicWho = artist == null ? "" : "  ·  " + shortText(artist, MUSIC_CHARS, sMusicSub, 300 * k);
         }
         title = musicFit;
+        String who = musicWho;
         float whoW = who.isEmpty() ? 0 : sMusicSub.measureText(who), titleW = sMusic.measureText(title);
         float x = right - whoW - titleW, ccx = x - 16 * k - size / 2;
         // Focused (up from the banners): a soft pill behind it all; OK plays it again or opens its app.
