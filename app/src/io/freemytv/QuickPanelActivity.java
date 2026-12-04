@@ -220,7 +220,7 @@ public class QuickPanelActivity extends Activity {
             this.tiles = tiles;
             night = HomeData.get(c).isNight(System.currentTimeMillis());
             ink = night ? 0xFFFFFFFF : 0xFF1D1D1F;
-            focusInk = night ? 0xFF1D1D1F : 0xFFFFFFFF;
+            focusInk = Ui.ACCENT_INK;
             tileFill = night ? 0x17FFFFFF : 0x0D000000;
             date = Ui.text(Ui.medium, 24 * k, Ui.alpha(ink, 0.8f));
             clock = Ui.numbers(Ui.displaySemibold, 80 * k, ink);
@@ -281,15 +281,15 @@ public class QuickPanelActivity extends Activity {
         @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             card.set(0, 0, w, h);
             // ~95% opaque: with no blur behind it, the glass has to hold the text on its own, over a white or black screen.
-            tint = night ? new LinearGradient(0, 0, 0, h, 0xF22C2C30, 0xF71C1C1E, Shader.TileMode.CLAMP)
+            tint = night ? new LinearGradient(0, 0, 0, h, 0xF21A181E, 0xF70A090C, Shader.TileMode.CLAMP)
                     : new LinearGradient(0, 0, 0, h, 0xF7FBFBFD, 0xF2EBEBF0, Shader.TileMode.CLAMP);
             sheen = new LinearGradient(0, 0, 0, h * 0.42f, night ? 0x1FFFFFFF : 0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
             cardRim = new LinearGradient(0, 0, w, h, new int[] {0xB3FFFFFF, 0x1AFFFFFF, 0x14FFFFFF, 0x66FFFFFF},
                     new float[] {0, 0.35f, 0.65f, 1}, Shader.TileMode.CLAMP);
             tileRim = night ? new LinearGradient(0, 0, 0, TILE_H * k, 0x40FFFFFF, 0x0AFFFFFF, Shader.TileMode.CLAMP)
                     : new LinearGradient(0, 0, 0, TILE_H * k, 0x0A000000, 0x1A000000, Shader.TileMode.CLAMP);
-            lens = night ? new LinearGradient(0, 0, 0, TILE_H * k, 0xFFFFFFFF, 0xFFE4E8F4, Shader.TileMode.CLAMP)
-                    : new LinearGradient(0, 0, 0, TILE_H * k, 0xFF3A3A3C, 0xFF1D1D1F, Shader.TileMode.CLAMP);
+            // The focus lens: the accent, day and night (the cinematic design's one focus color).
+            lens = new LinearGradient(0, 0, 0, TILE_H * k, 0xFFFFC266, Ui.ACCENT, Shader.TileMode.CLAMP);
             // Faint light resting in the glass: it doesn't drift, the panel draws only while something moves.
             float r = 380 * k;
             glows = new RadialGradient[] {

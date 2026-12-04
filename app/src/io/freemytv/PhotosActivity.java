@@ -67,7 +67,7 @@ public class PhotosActivity extends Activity {
     static final class PhotosView extends View {
         private static final int COLS = 5, VISIBLE_ROWS = 3;
         private static final float CELL_W = 328, CELL_H = 184.5f, GAP_X = 28, GAP_Y = 34, GRID_TOP = 322, OPTIONS_Y = 178;
-        private static final int AMBER = 0xFFFFC266, INK = 0xFF1C1C1E;
+        private static final int AMBER = 0xFFFFC266, INK = Ui.ACCENT_INK;
         /** The options row's buttons. */
         private static final int O_SLIDE = 0, O_ORDER = 1, O_HOME = 2, O_REMOVE = 3, OPTIONS = 4;
         /** The menu on a photo. */
@@ -186,7 +186,7 @@ public class PhotosActivity extends Activity {
         }
 
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-            background.setShader(new LinearGradient(0, 0, 0, h, 0xFF1C1C1E, 0xFF0B0B0C, Shader.TileMode.CLAMP));
+            background.setShader(new LinearGradient(0, 0, 0, h, Ui.CINEMA_TOP, Ui.CINEMA_BOTTOM, Shader.TileMode.CLAMP));
         }
 
         // MARK: - Thumbnails
@@ -361,9 +361,9 @@ public class PhotosActivity extends Activity {
                 rect.set(x, top, x + w, top + h);
                 optionBox[i].set(rect);
                 boolean on = focus < 0 && option == i;
-                fill.setColor(on ? 0xFFF5F5F7 : 0x1FFFFFFF);
+                fill.setColor(on ? Ui.ACCENT : 0x1FFFFFFF);
                 c.drawRoundRect(rect, 22 * k, 22 * k, fill);
-                optionLabel.setColor(on ? 0x991C1C1E : 0x99FFFFFF);
+                optionLabel.setColor(on ? 0x9917110A : 0x99FFFFFF);
                 optionValue.setColor(on ? INK : 0xF2FFFFFF);
                 if (label.isEmpty()) {
                     c.drawText(value, x + inset, rect.centerY() + Ui.halfCap(optionValue), optionValue);
@@ -473,11 +473,11 @@ public class PhotosActivity extends Activity {
                 boolean on = i == menuFocus;
                 if (on) {
                     rect.set(x + pad, top + 4 * k, x + w - pad, top + rowH - 4 * k);
-                    fill.setColor(0xFFF5F5F7);
+                    fill.setColor(Ui.ACCENT);
                     c.drawRoundRect(rect, 20 * k, 20 * k, fill);
                 }
                 menuLabel.setColor(on ? INK : i == M_REMOVE ? 0xFFFF8A80 : 0xF2FFFFFF);
-                menuValue.setColor(on ? 0xB31C1C1E : 0xB3FFFFFF);
+                menuValue.setColor(on ? 0xB317110A : 0xB3FFFFFF);
                 float base = top + rowH / 2 + Ui.halfCap(menuLabel);
                 float valueW = t[i * 2 + 1].isEmpty() ? 0 : menuValue.measureText(t[i * 2 + 1]) + 48 * k;
                 fit(menuLabel, t[i * 2], 28 * k, w - 2 * pad - 56 * k - valueW);

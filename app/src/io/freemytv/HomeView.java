@@ -101,7 +101,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     // banners, so those are never stretched: up to 224 × 126, 178 × 100 with eight apps, 133 × 75 with ten
     // (HomeApps.shelfVisible; past that the shelf scrolls).
     private static final float SHELF_PAD = 40, TILE_GAP = 48;
-    private static final float TILE_RADIUS = 22;
+    private static final float TILE_RADIUS = Ui.CORNER;
     // Tile focus (Apple TV style): it grows from the center and its shadow drops (it "rises" toward the viewer).
     private static final float FOCUS_GROW = 0.2f;
     // Corner capsule.
@@ -111,8 +111,8 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private static final float SHIFT = 560, ROW_TITLE = 518, ROW_TOP = 540, ROW_H = 126, CARDS_TOP = 708, CARDS_H = 300;
     // "All Apps" sheet.
     private static final int COLUMNS = 5, VISIBLE_ROWS = 3;
-    private static final float GRID_W = 300, GRID_H = 169, GRID_GAP = 40, GRID_ROW = 239, GRID_TOP = 196, GRID_RADIUS = 22;
-    private static final int SMOKE = 0xFF111113, INK = 0xFF1C1C1E, WHITE = 0xFFF5F5F7;
+    private static final float GRID_W = 300, GRID_H = 169, GRID_GAP = 40, GRID_ROW = 239, GRID_TOP = 196, GRID_RADIUS = Ui.CORNER;
+    private static final int SMOKE = 0xFF0C0B0E, INK = 0xFF1C1C1E, WHITE = 0xFFF5F5F7;
     private static final int UP_COLOR = 0xFF30D158, DOWN_COLOR = 0xFFFF453A;
     private static final long TOAST_MS = 6000, FADE_MS = 800;
     /** Blur radii of the shadow and shadowDeep paints (Shadows needs them to draw the same blur on older TVs). */
@@ -2094,6 +2094,17 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         } else {
             if (it.tile != null) roundImage(c, it.tile, it.tileShader, cell, r);
         }
+        if (fc > 0.01f) {
+            // The focus ring: the accent, a little outside the tile.
+            float out = 5 * k;
+            tmp.set(cell);
+            tmp.inset(-out, -out);
+            rim.setShader(null);
+            rim.setColor(Ui.alpha(Ui.ACCENT, fc));
+            rim.setStrokeWidth(4f * k);
+            c.drawRoundRect(tmp, r + out, r + out, rim);
+            rim.setStrokeWidth(2.5f * k);
+        }
     }
 
     /**
@@ -2402,7 +2413,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         RectF base = drawerRects[i];
         float cx = base.centerX(), cy = base.centerY();
         cell.set(cx - base.width() * s / 2, cy - base.height() * s / 2, cx + base.width() * s / 2, cy + base.height() * s / 2);
-        float r = 20 * k * s;
+        float r = Ui.CORNER * k * s;
         if (f > 0.01f) {
             tmp.set(cell);
             tmp.offset(0, 12 * k * f);
@@ -2412,12 +2423,12 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         if (f < 0.99f) drawerGlass(c, cell, r, 0.7f, 0x14000000, 6 * k);
         if (f > 0.01f) {
             fill.setShader(null);
-            fill.setColor(Ui.alpha(WHITE, f));
+            fill.setColor(Ui.alpha(Ui.ACCENT, f));
             c.drawRoundRect(cell, r, r, fill);
         }
         boolean off = (it.kind == HomeApps.INPUT || it.kind == HomeApps.BLUETOOTH) && !it.connected
                 || it.kind == HomeApps.HOME_ASSISTANT && it.control != null && !it.control.on();
-        int ink = blend(tone(off ? 0xFF8E8E93 : L_INK, off ? 0x6BFFFFFF : 0xF2FFFFFF), INK, f);
+        int ink = blend(tone(off ? 0xFF8E8E93 : L_INK, off ? 0x6BFFFFFF : 0xF2FFFFFF), Ui.ACCENT_INK, f);
         Symbols.draw(getContext(), c, it.symbol, cx, cell.top + cell.height() * 0.4f, 34 * k * s, ink);
         drawerLabel.setColor(ink);
         drawerLabel.setTextSize(23 * k * s);
@@ -2835,8 +2846,8 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         c.drawRoundRect(cell, r, r, border);
         if (f > 0.01f) {
             rim.setShader(null);
-            rim.setColor(Ui.alpha(0xFFFFFFFF, 0.4f * fc));
-            rim.setStrokeWidth(1.5f * k);
+            rim.setColor(Ui.alpha(Ui.ACCENT, fc));
+            rim.setStrokeWidth(4f * k);
             c.drawRoundRect(cell, r, r, rim);
             rim.setStrokeWidth(2.5f * k);
         }
@@ -4730,7 +4741,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         if (cell.left > w + bleed || cell.right <= watchLeftEdge()) return;   // scrolled off screen
         WatchNext.Item it = watching.get(i);
         float v = watchFocus[i].value, f = Ui.clamp(v), s = 1 + 0.05f * v;
-        float bw = cell.width(), bh = cell.height(), r0 = 18 * k, r = r0 * s;
+        float bw = cell.width(), bh = cell.height(), r0 = Ui.CORNER * k, r = r0 * s;
         float cx = cell.centerX(), cy = cell.centerY() - 6 * k * v, textLeft = cell.left, textTop = cell.bottom;
         c.save();
         c.translate(cx, cy);
@@ -4756,7 +4767,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             fill.setColor(0x73000000);
             tmp.set(cell.left + inset, bottom - bar, cell.right - inset, bottom);
             c.drawRoundRect(tmp, bar / 2, bar / 2, fill);
-            fill.setColor(0xF2FFFFFF);
+            fill.setColor(Ui.ACCENT);
             tmp.right = tmp.left + Math.max(bar, tmp.width() * progress);
             c.drawRoundRect(tmp, bar / 2, bar / 2, fill);
         }
@@ -4764,7 +4775,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             // Drawn at the card's resting size, scaled with it: the gradients are made once, not on every frame.
             if (watchSheen == null || watchShaderW != bw) {
                 watchSheen = new LinearGradient(-bw / 2, -bh / 2, 0, bh / 2, 0x38FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
-                watchRim = new LinearGradient(0, -bh / 2, 0, bh / 2, 0xE6FFFFFF, 0x59FFFFFF, Shader.TileMode.CLAMP);
+                watchRim = new LinearGradient(0, -bh / 2, 0, bh / 2, Ui.ACCENT, 0xCCFFB238, Shader.TileMode.CLAMP);
                 watchShaderW = bw;
             }
             int alpha = Math.round(255 * f);
@@ -4778,7 +4789,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             sheen.setAlpha(255);
             rim.setShader(watchRim);
             rim.setAlpha(alpha);
-            rim.setStrokeWidth(2.5f * k / s);
+            rim.setStrokeWidth(4f * k / s);
             c.drawRoundRect(tmp, r0, r0, rim);
             rim.setStrokeWidth(2.5f * k);
             rim.setAlpha(255);
@@ -4999,7 +5010,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         tmp.offset(0, 18 * k);
         shadowDeep.setColor(Ui.alpha(0xFF000000, tone(0.22f, 0.5f) * a));
         shadows.draw(c, tmp, r, DEEP_BLUR * k, shadowDeep);
-        fill.setColor(Ui.alpha(tone(0xFFFFFFFF, 0xFF2C2C2E), a));
+        fill.setColor(Ui.alpha(tone(0xFFFFFFFF, 0xFF1A181E), a));
         c.drawRoundRect(menuPanel, r, r, fill);
         border.setColor(Ui.alpha(tone(0x14000000, 0x1FFFFFFF), a));
         c.drawRoundRect(menuPanel, r, r, border);
@@ -5014,9 +5025,9 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         float rowR = (MENU_R - MENU_INSET) * k, pick = menuPick.value;
         menuRow(0, tmp);
         tmp.offset(0, pick * MENU_STEP * k);
-        fill.setColor(Ui.alpha(tone(L_INK, WHITE), a));
+        fill.setColor(Ui.alpha(Ui.ACCENT, a));
         c.drawRoundRect(tmp, rowR, rowR, fill);
-        int ink = tone(L_INK, WHITE), onPill = tone(WHITE, L_INK);
+        int ink = tone(L_INK, WHITE), onPill = Ui.ACCENT_INK;
         for (int i = 0; i < menuOptions.length; i++) {
             menuRow(i, tmp);
             float f = Ui.clamp(1 - Math.abs(pick - i));
@@ -5051,7 +5062,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         android.graphics.ColorFilter v = veil(tone(0.32f, 0.42f) * Ui.clamp(drawer.value), blend(0xFFFFFFFF, 0xFF000000, night));
         if (bgTo == null || (fading && bgFrom == null)) {
             if (lightGradient == null) lightGradient = Ui.gradient(h, 0xFFF5F5F7, 0xFFE2E2E7);
-            if (nightGradient == null) nightGradient = Ui.gradient(h, 0xFF1C1C1E, 0xFF0B0B0D);
+            if (nightGradient == null) nightGradient = Ui.gradient(h, Ui.CINEMA_TOP, Ui.CINEMA_BOTTOM);
             fill.setColorFilter(v);
             fill.setColor(0xFF000000);
             if (continueMode()) {
@@ -5171,12 +5182,21 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
                     shadows.draw(c, tmp, rr, SHADOW_BLUR * k, shadow);
                 }
                 fill.setShader(null);
-                fill.setColor(Ui.alpha(0xFFFFFFFF, focus));
+                fill.setColor(Ui.alpha(Ui.ACCENT, focus));
                 c.drawRoundRect(cell, rr, rr, fill);
             }
             Paint p = i == tab ? lTabOn : lTab;
-            if (i == tab) lTabOn.setColor(blend(tone(L_INK, WHITE), L_INK, focus));   // always dark on the white pill
-            c.drawText(tabs()[i], r.centerX() - p.measureText(tabs()[i]) / 2, r.centerY() + Ui.halfCap(p), p);
+            if (i == tab) lTabOn.setColor(blend(tone(L_INK, WHITE), Ui.ACCENT_INK, focus));   // always dark on the accent pill
+            float tw = p.measureText(tabs()[i]);
+            c.drawText(tabs()[i], r.centerX() - tw / 2, r.centerY() + Ui.halfCap(p), p);
+            if (i == tab && focus < 0.99f) {
+                // The selected tab, without the focus: a short accent bar under its name.
+                float bar = 4 * k, y = r.centerY() + Ui.halfCap(p) + 14 * k;
+                fill.setShader(null);
+                fill.setColor(Ui.alpha(Ui.ACCENT, 1 - focus));
+                tmp.set(r.centerX() - tw / 2, y, r.centerX() + tw / 2, y + bar);
+                c.drawRoundRect(tmp, bar / 2, bar / 2, fill);
+            }
         }
         layoutCards();
         int top = -1;
@@ -5221,7 +5241,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         if (base.right < -bleed || base.left > getWidth() + bleed) return;   // slid off screen
         Recs.Pick p = i < cards.size() ? cards.get(i) : null;
         float v = cardFocus[i].value, f = Ui.clamp(v), s = 1 + 0.05f * v;
-        float bw = base.width(), bh = base.height(), r0 = 18 * k;
+        float bw = base.width(), bh = base.height(), r0 = Ui.CORNER * k;
         float cx = base.centerX(), cy = base.centerY() - 6 * k * v;
         cell.set(cx - bw * s / 2, cy - bh * s / 2, cx + bw * s / 2, cy + bh * s / 2);
         float r = r0 * s;
@@ -5255,7 +5275,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             }
             if (lightSheens[i] == null) {   // in a unit box: the matrix below stretches them to the card as it widens
                 lightSheens[i] = new LinearGradient(-0.5f, -0.5f, 0, 0.5f, 0x38FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
-                lightRims[i] = new LinearGradient(0, -0.5f, 0, 0.5f, 0xE6FFFFFF, 0x59FFFFFF, Shader.TileMode.CLAMP);
+                lightRims[i] = new LinearGradient(0, -0.5f, 0, 0.5f, Ui.ACCENT, 0xCCFFB238, Shader.TileMode.CLAMP);
             }
             imageMatrix.setScale(bw, bh);
             lightSheens[i].setLocalMatrix(imageMatrix);
@@ -5271,7 +5291,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             sheen.setAlpha(255);
             rim.setShader(lightRims[i]);
             rim.setAlpha(alpha);
-            rim.setStrokeWidth(2.5f * k / s);
+            rim.setStrokeWidth(4f * k / s);
             c.drawRoundRect(tmp, r0, r0, rim);
             rim.setStrokeWidth(2.5f * k);
             rim.setAlpha(255);
@@ -5333,11 +5353,11 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
                     tone(0.6f, 0.45f), 1 - f);
             if (f > 0.01f) {
                 fill.setShader(null);
-                fill.setColor(Ui.alpha(0xFFFFFFFF, f));
+                fill.setColor(Ui.alpha(Ui.ACCENT, f));
                 c.drawCircle(cell.centerX(), cell.centerY(), rad, fill);
             }
             Symbols.draw(getContext(), c, it.symbol, cell.centerX(), cell.centerY(), 27 * k * s,
-                    blend(tone(L_INK, 0xEBFFFFFF), L_INK, f));
+                    blend(tone(L_INK, 0xEBFFFFFF), Ui.ACCENT_INK, f));
             if (f > 0.01f) {
                 String label = it.label;
                 float half = lTip.measureText(label) / 2;

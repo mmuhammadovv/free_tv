@@ -21,8 +21,8 @@ import android.widget.Toast;
 
 /** A small remote-friendly panel: no images, network requests, blur or continuously running animations. */
 public final class QuickSettingsActivity extends Activity {
-    private static final int INK = 0xffedf3fc, PANEL = 0xff101a29;
-    private static final int FOCUS = 0xffdceaff, FOCUS_INK = 0xff122540;
+    private static final int INK = 0xfff3eee8, PANEL = 0xff121015;   // cinematic: near-black, warm white
+    private static final int FOCUS = Ui.ACCENT, FOCUS_INK = Ui.ACCENT_INK;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);

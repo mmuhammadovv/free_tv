@@ -345,16 +345,16 @@ final class Shaders {
 
     /** Screensaver: always the night palette, by day and by night. */
     static void dream(Palette out) {
-        out.set(NIGHT[0], NIGHT[1], NIGHT[2]);
+        out.set(0x050507, 0x110F16, 0x2A1F2C);   // cinematic: near-black with a trace of warm violet
     }
 
     /**
      * Settings: dark and nearly neutral at any hour, like the home screen's plain background at night (the day's sky
      * read as a flat bright blue there, above all without AGSL, where it's a plain gradient); a trace of violet moves in
-     * the aurora.
+     * the aurora (amber, the accent's, in the cinematic design).
      */
     static void settings(Palette out) {
-        out.set(0x08090C, 0x141519, 0x2B2838);
+        out.set(0x060507, 0x121014, 0x33241A);   // cinematic: near-black with a trace of the amber accent
     }
 
     private static int mix(int a, int b, float f) {

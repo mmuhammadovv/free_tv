@@ -120,7 +120,10 @@ final class Backdrop {
                 return new Backdrop(null, frost, null, wide, light, lightGlass, night, nightGlass, lightBg, nightBg, GW, GH);
             }
             out.recycle();
-            return new Backdrop(null, frost, null, wide, light, lightGlass, night, nightGlass);
+            // At night the background is the cinematic one (cinema): the photo stays brighter at the top right and
+            // falls to near-black at the left and the bottom, where the title, the picks and the shelf sit.
+            int[] nightBg = cinema(frost.clone(), FW, FH);
+            return new Backdrop(null, frost, null, wide, light, lightGlass, night, nightGlass, light, nightBg, FW, FH);
         }
 
         float boost = Math.max(0, Math.min(0.3f, (luminance(out, 0, 0.22f, 0.5f, 0.62f) - 0.22f) * 1.1f));
@@ -265,6 +268,28 @@ final class Backdrop {
             int g = Math.round(((p >> 8) & 255) * keep + base);
             int b = Math.round((p & 255) * keep + base + 2 * amount);
             px[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
+        }
+        return px;
+    }
+
+    /**
+     * The night background as a film still: darkened by 45% everywhere, and toward near-black along the left (where the
+     * title and the picks' text are) and the bottom (the shelf), like the scrims over a poster. A w × h image.
+     */
+    private static int[] cinema(int[] px, int w, int h) {
+        for (int y = 0; y < h; y++) {
+            float bottom = Math.max(0, Math.min(1, (y / (float) (h - 1) - 0.4f) / 0.6f));
+            bottom = 0.9f * bottom * bottom * (3 - 2 * bottom);
+            for (int x = 0; x < w; x++) {
+                float left = Math.max(0, 1 - x / (0.7f * (w - 1)));
+                left = 0.78f * left * left;
+                float amount = 1 - 0.55f * (1 - left) * (1 - bottom), keep = 1 - amount;
+                int i = y * w + x, p = px[i];
+                int r = Math.round(((p >> 16) & 255) * keep + 6 * amount);
+                int g = Math.round(((p >> 8) & 255) * keep + 5 * amount);
+                int b = Math.round((p & 255) * keep + 8 * amount);
+                px[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
+            }
         }
         return px;
     }

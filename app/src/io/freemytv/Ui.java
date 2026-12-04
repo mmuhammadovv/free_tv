@@ -383,6 +383,12 @@ final class Ui {
         }
     }
 
+    // Cinematic design: one warm accent marks the focus everywhere (a tab, a button, a card's rim, a settings row), with a
+    // near-black ink on it. CORNER is the radius of the cards and tiles: sharper than the old glass look.
+    static final int ACCENT = 0xFFFFB238, ACCENT_INK = 0xFF17110A;
+    static final int CINEMA_TOP = 0xFF15131A, CINEMA_BOTTOM = 0xFF050506;
+    static final float CORNER = 12;
+
     static int alpha(int color, float a) {
         int base = (color >>> 24) & 255;
         return (Math.round(base * Math.max(0, Math.min(1, a))) << 24) | (color & 0xFFFFFF);
