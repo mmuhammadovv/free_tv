@@ -1072,7 +1072,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         if (scenic < 0 || (sceneryW == w && sceneryH == h) || w <= 0 || h <= 0) return;
         sceneryW = w;
         sceneryH = h;
-        final int width = Ui.LEGACY ? w / 2 : w, height = Ui.LEGACY ? h / 2 : h;   // older GPUs: half, scaled up
+        final int width = w, height = h;   // always the screen's size: half and scaled up looked soft (drawn once, cached)
         final Context app = getContext().getApplicationContext();
         Thread t = new Thread(() -> {
             Backdrop b = null;

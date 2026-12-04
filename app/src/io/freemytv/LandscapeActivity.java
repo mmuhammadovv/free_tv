@@ -22,7 +22,7 @@ import java.util.concurrent.Executors;
 /**
  * Home Settings > Landscape: the chosen landscape fills the screen, and a strip of small ones runs along the bottom
  * (Off first: the classic home screen). ← → look, OK keeps the one shown, Back leaves without changing it.
- * Every landscape is drawn off the UI thread (Landscape.render), the big one at half the screen's size.
+ * Every landscape is drawn off the UI thread (Landscape.render), the big one at the screen's size.
  */
 public class LandscapeActivity extends Activity {
     private SceneView view;
@@ -217,8 +217,7 @@ public class LandscapeActivity extends Activity {
             // The big one: the focused landscape (its thumbnail stretched until it comes), or a plain dark field.
             if (focus > 0 && bigFor != focus && bigAsked != focus) {
                 bigAsked = focus;
-                int div = Ui.LEGACY ? 3 : 2;
-                ask(focus, w / div, h / div, true);
+                ask(focus, w, h, true);   // as sharp as it will be on the home screen
             }
             rect.set(0, 0, w, h);
             Bitmap shown = focus == 0 ? null : bigFor == focus ? big : thumbs[focus];
