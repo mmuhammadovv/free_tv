@@ -69,6 +69,8 @@ final class Ui {
     /** Bumped when the language changes: text cached by the screens is made again. */
     static volatile int generation;
     static Typeface thin, light, displayMedium, displaySemibold, regular, medium, semibold;
+    /** Literata Light and its italic: the landscape home screen's heading and clock (the system serif if missing). */
+    static Typeface serif, serifItalic;
     private static boolean loaded;
     private static final Rect BOUNDS = new Rect();
     private static final RectF OVAL = new RectF();
@@ -84,6 +86,18 @@ final class Ui {
         regular = font(a, 14, 400);
         medium = font(a, 14, 500);
         semibold = font(a, 14, 600);
+        serif = serif(a, "fonts/Literata-Light.ttf", Typeface.NORMAL);
+        serifItalic = serif(a, "fonts/Literata-LightItalic.ttf", Typeface.ITALIC);
+    }
+
+    private static Typeface serif(AssetManager a, String file, int style) {
+        if (has(a, file)) {
+            try {
+                return Typeface.createFromAsset(a, file);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return Typeface.create(Typeface.SERIF, style);
     }
 
     /** Inter at an optical size (14 = text, 32 = display) and weight; the system font if the file is missing. */

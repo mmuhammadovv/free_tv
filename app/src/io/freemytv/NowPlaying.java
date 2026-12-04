@@ -3,6 +3,8 @@ package io.freemytv;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -79,7 +81,8 @@ public class NowPlaying extends NotificationListenerService {
      * The last music any app played (a session whose metadata names an artist: films and channels don't), kept in
      * last-music.txt as "title\nartist\napp" so the line still shows it once the player stopped or closed its session.
      */
-    private static final String LAST_FILE = "last-music.txt";
+    private static final String LAST_FILE = "last-music.txt", LAST_ART = "last-music.png";
+    private static final int COVER = 128;
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "last-music");
         t.setDaemon(true);
@@ -104,8 +107,14 @@ public class NowPlaying extends NotificationListenerService {
         volatile String title;
         /** True while an app plays it; false when the line shows the last music played (text then holds that). */
         volatile boolean live;
-        private volatile String lastText, lastTitle;
+        /** The artist alone (null when the app names none) and the cover, at most COVER px (null without one). */
+        volatile String artist;
+        volatile Bitmap art;
+        private volatile String lastText, lastTitle, lastArtist;
+        private volatile Bitmap lastArt;
         private String saved;   // what last-music.txt holds, so the same track isn't written again
+        private boolean savedArt;
+        private Bitmap artSource, artScaled;   // the last cover made small, so the same one isn't scaled again
 
         Watch(Context c, Runnable changed) {
             context = c;
@@ -150,7 +159,8 @@ public class NowPlaying extends NotificationListenerService {
         }
 
         private void update() {
-            String now = null, nowTitle = null;
+            String now = null, nowTitle = null, nowArtist = null;
+            Bitmap nowArt = null;
             boolean remembered = false;
             for (MediaController mc : controllers) {   // most recent first
                 PlaybackState s = mc.getPlaybackState();
@@ -166,6 +176,8 @@ public class NowPlaying extends NotificationListenerService {
                     MediaMetadata m = mc.getMetadata();
                     CharSequence t = m == null ? null : m.getDescription().getTitle();
                     nowTitle = now == null ? null : TextUtils.isEmpty(t) ? mc.getPackageName() : t.toString().trim();
+                    nowArtist = artistOf(m);
+                    nowArt = cover(m);
                     break;
                 }
             }
@@ -173,9 +185,13 @@ public class NowPlaying extends NotificationListenerService {
             if (!isLive && on) {   // nothing plays: the last music, if any was ever seen
                 now = lastText;
                 nowTitle = lastTitle;
+                nowArtist = lastArtist;
+                nowArt = lastArt;
             }
-            if (Objects.equals(now, text) && isLive == live) return;
+            if (Objects.equals(now, text) && isLive == live && nowArt == art) return;
             title = nowTitle;
+            artist = nowArtist;
+            art = nowArt;
             text = now;
             live = isLive;
             changed.run();
@@ -185,19 +201,35 @@ public class NowPlaying extends NotificationListenerService {
         private boolean remember(MediaController mc) {
             MediaMetadata m = mc.getMetadata();
             if (m == null) return false;
-            String artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
-            if (TextUtils.isEmpty(artist)) artist = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
+            String artist = artistOf(m);
             CharSequence t = m.getDescription().getTitle();
             if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(t)) return false;
             String line = describe(mc);
             if (line == null) return false;
             lastText = line;
             lastTitle = t.toString().trim();
-            final String body = lastTitle + "\n" + line;
-            if (!body.equals(saved)) {
+            lastArtist = artist;
+            Bitmap cover = cover(m);
+            if (cover != null || !(lastTitle + "\n" + line + "\n" + artist).equals(saved)) lastArt = cover;
+            final String body = lastTitle + "\n" + line + "\n" + artist;
+            if (!body.equals(saved) || (cover != null && !savedArt)) {   // the cover often comes a moment after the title
                 saved = body;
+                savedArt = cover != null;
                 final File f = new File(context.getFilesDir(), LAST_FILE);
+                final File png = new File(context.getFilesDir(), LAST_ART);
+                final Bitmap keep = cover;
                 DISK.execute(() -> {
+                    if (keep == null) {
+                        png.delete();
+                    } else {
+                        File tmpArt = new File(png.getPath() + ".tmp");
+                        try (FileOutputStream out = new FileOutputStream(tmpArt)) {
+                            keep.compress(Bitmap.CompressFormat.PNG, 100, out);
+                        } catch (Exception e) {
+                            tmpArt.delete();
+                        }
+                        if (tmpArt.exists() && !tmpArt.renameTo(png)) tmpArt.delete();
+                    }
                     File tmp = new File(f.getPath() + ".tmp");
                     try (FileOutputStream out = new FileOutputStream(tmp)) {
                         out.write(body.getBytes(StandardCharsets.UTF_8));
@@ -221,17 +253,49 @@ public class NowPlaying extends NotificationListenerService {
                 } catch (Exception e) {
                     return;   // nothing played music yet
                 }
-                int nl = body.indexOf('\n');
-                if (nl <= 0 || nl == body.length() - 1) return;
-                final String t = body.substring(0, nl), line = body.substring(nl + 1);
+                String[] lines = body.split("\n");
+                if (lines.length < 2 || lines[0].isEmpty() || lines[1].isEmpty()) return;
+                final String t = lines[0], line = lines[1], who = lines.length > 2 ? lines[2] : null;
+                final Bitmap cover = BitmapFactory.decodeFile(new File(context.getFilesDir(), LAST_ART).getPath());
                 handler.post(() -> {
                     if (lastText != null) return;   // a player named one first
                     saved = body;
                     lastTitle = t;
                     lastText = line;
+                    lastArtist = who;
+                    lastArt = cover;
                     update();
                 });
             });
+        }
+
+        private static String artistOf(MediaMetadata m) {
+            if (m == null) return null;
+            String a = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
+            if (TextUtils.isEmpty(a)) a = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
+            return TextUtils.isEmpty(a) ? null : a.trim();
+        }
+
+        /** The track's cover, made small (COVER px on its long side): the line shows it as a 52 px circle. */
+        private Bitmap cover(MediaMetadata m) {
+            if (m == null) return null;
+            Bitmap b = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+            if (b == null) b = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+            if (b == null) b = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+            if (b == null && m.getDescription() != null) b = m.getDescription().getIconBitmap();
+            if (b == null || b.getWidth() <= 0 || b.getHeight() <= 0) return null;
+            if (b == artSource) return artScaled;
+            float s = Math.min(1f, COVER / (float) Math.max(b.getWidth(), b.getHeight()));
+            Bitmap small;
+            try {
+                small = s >= 1f ? b.copy(Bitmap.Config.ARGB_8888, false)
+                        : Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * s)), Math.max(1, Math.round(b.getHeight() * s)), true);
+            } catch (RuntimeException | OutOfMemoryError e) {
+                return null;
+            }
+            artSource = b;
+            artScaled = small;
+            return small;
         }
 
         /** "Title · Artist · App": the parts the app gives, then its name; null when there's none of them. */

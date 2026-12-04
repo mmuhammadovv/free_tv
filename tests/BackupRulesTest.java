@@ -37,9 +37,11 @@ public final class BackupRulesTest {
             check(!ok(secret, "x") && !ok(secret, true) && !ok(secret, 1), secret + " must never be in a file");
         }
         check(BackupRules.managed().contains("shelf") && BackupRules.managed().contains("watchOff")
-                && BackupRules.managed().size() == 14 + 6 + 13 + 10 + 3 + 1, "the managed list");
+                && BackupRules.managed().size() == 14 + 6 + 14 + 10 + 3 + 1, "the managed list");
         check(ok("theme", "schedule") && ok("darkFrom", 1140) && ok("darkUntil", 0) && !ok("darkUntil", 1440)
                 && !ok("darkFrom", -30) && !ok("darkFrom", "1140"), "the Schedule theme and its two times");
+        check(ok("landscape", -1) && ok("landscape", 29) && !ok("landscape", 30) && !ok("landscape", "hills"),
+                "a landscape is -1 (classic) or one of the 30");
         check(ok("blur", 0) && ok("blur", 2) && !ok("blur", 3) && !ok("blur", "high"), "background blur is 0, 1 or 2");
         check(ok("cornerclock", true) && ok("burnin", false) && ok("bluetoothaudio", true) && ok("appFolders", true)
                 && !ok("burnin", "true") && !ok("folders", "[]"),

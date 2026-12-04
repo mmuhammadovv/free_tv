@@ -69,6 +69,26 @@ final class Backdrop {
         nightImage = nightBg == null ? null : Bitmap.createBitmap(nightBg, bw, bh, Bitmap.Config.ARGB_8888);
     }
 
+    /** A landscape (Landscape): the background is the picture itself, sharp; the glass and the drawer's frost come from it. */
+    private Backdrop(Bitmap bg, int[] frost, int[] glass) {
+        image = null;
+        this.frost = frost;
+        this.glass = glass;
+        wide = null;
+        wideShader = null;
+        light = whiten(frost.clone(), 0.6f);
+        lightGlass = whiten(glass.clone(), 0.55f);
+        nightFrost = darken(frost.clone(), 0.6f);
+        nightGlass = darken(glass.clone(), 0.45f);
+        lightImage = nightImage = bg;
+    }
+
+    /** A landscape drawn at the screen's size (off the UI thread): its glass is read first, then it moves to the GPU. */
+    static Backdrop scenery(Bitmap full) {
+        int[] frost = reduce(full, FW, FH, 3, 3), glass = reduce(full, GW, GH, 2, 2);
+        return new Backdrop(gpu(full), frost, glass);
+    }
+
     /**
      * Radius of the frost's box blur for Prefs.blur(): low, medium (how it always was), high. A pick's background is
      * the frost itself, whitened or darkened as before, so the text over it reads the same at every level.

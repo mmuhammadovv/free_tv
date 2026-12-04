@@ -1032,7 +1032,7 @@ public class SettingsActivity extends Activity {
 
         private static final String[] UNITS = {"auto", "C", "F"}, THEMES = {"auto", "light", "dark", "schedule"},
                 CLOCKS = {"auto", "24", "12"};
-        /** Home Settings: language, temperature, theme, its two times (only with the Schedule theme), background blur,
+        /** Home Settings: language, temperature, landscape, theme, its two times (only with the Schedule theme), background blur,
          *  clock, my photos, sounds, top of the screen, picks, Continue Watching's apps, watch from the screensaver,
          *  Android apps, folders in All Apps, status icons, Bluetooth audio, Recent Apps, at power-on, Live TV button,
          *  burn-in protection, weather, city, forecast, now playing, Home Assistant (only on builds with its address),
@@ -1040,11 +1040,12 @@ public class SettingsActivity extends Activity {
          *  updates (the last row). These are the full list's numbers: `full` and `shownRow` convert from and to the
          *  rows on screen (the rows after the coins are counted from the end of the list on screen: smallClockRow,
          *  exportRow, keyRow...). */
-        private static final int DARK_FROM_ROW = 3, DARK_UNTIL_ROW = 4, BLUR_ROW = 5, CLOCK_ROW = 6, PHOTOS_ROW = 7,
-                SOUNDS_ROW = 8, TOP_ROW = 9, PICKS_ROW = 10, WATCH_ROW = 11, SAVER_ROW = 12, ANDROID_APPS_ROW = 13,
-                FOLDERS_ROW = 14, STATUS_ICONS_ROW = 15, BLUETOOTH_ROW = 16, RECENTS_ROW = 17, POWER_ON_ROW = 18,
-                LIVE_BUTTON_ROW = 19, BURN_IN_ROW = 20, WEATHER_ROW = 21, CITY_ROW = 22, FORECAST_ROW = 23, PLAYING_ROW = 24,
-                HOME_ROW = Config.HOME_ASSISTANT ? 25 : -1, QUOTES_ROW = Config.HOME_ASSISTANT ? 26 : 25, COIN_ROWS = QUOTES_ROW + 1;
+        private static final int LANDSCAPE_ROW = 2, THEME_ROW = 3, DARK_FROM_ROW = 4, DARK_UNTIL_ROW = 5, BLUR_ROW = 6,
+                CLOCK_ROW = 7, PHOTOS_ROW = 8, SOUNDS_ROW = 9, TOP_ROW = 10, PICKS_ROW = 11, WATCH_ROW = 12, SAVER_ROW = 13,
+                ANDROID_APPS_ROW = 14, FOLDERS_ROW = 15, STATUS_ICONS_ROW = 16, BLUETOOTH_ROW = 17, RECENTS_ROW = 18,
+                POWER_ON_ROW = 19, LIVE_BUTTON_ROW = 20, BURN_IN_ROW = 21, WEATHER_ROW = 22, CITY_ROW = 23, FORECAST_ROW = 24,
+                PLAYING_ROW = 25, HOME_ROW = Config.HOME_ASSISTANT ? 26 : -1, QUOTES_ROW = Config.HOME_ASSISTANT ? 27 : 26,
+                COIN_ROWS = QUOTES_ROW + 1;
         /** No "home" on Xiaomi TVs: their remote sends one Home press as a burst of presses (HomeView.BURST_MS). */
         private static final String[] RECENTS = RemoteKeys.XIAOMI ? new String[] {"off", "drawer"}
                 : new String[] {"off", "drawer", "home"};
@@ -1100,6 +1101,7 @@ public class SettingsActivity extends Activity {
             List<String> l = new ArrayList<>();
             l.add(Ui.tr("Language"));
             l.add(Ui.tr("Temperature"));
+            l.add(Ui.tr("Landscape"));
             l.add(Ui.tr("Theme"));
             if (schedule()) {
                 l.add(Ui.tr("Dark from"));
@@ -1224,8 +1226,10 @@ public class SettingsActivity extends Activity {
             v[0] = lang.equals("auto") ? Ui.tr("Automatic") : Ui.languageName(lang);
             String unit = Prefs.temperature();
             v[1] = unit.equals("C") ? "°C" : unit.equals("F") ? "°F" : Ui.tr("unit|Automatic");
+            int scene = Prefs.landscape();
+            v[LANDSCAPE_ROW] = scene < 0 ? Ui.tr("Off") : Ui.trf("{n} of {count}", "n", scene + 1, "count", Landscape.COUNT);
             String theme = Prefs.theme();
-            v[2] = theme.equals("light") ? Ui.tr("Light") : theme.equals("dark") ? Ui.tr("Dark")
+            v[THEME_ROW] = theme.equals("light") ? Ui.tr("Light") : theme.equals("dark") ? Ui.tr("Dark")
                     : theme.equals("schedule") ? Ui.tr("Schedule") : Ui.tr("Automatic");
             if (schedule()) {
                 v[DARK_FROM_ROW] = minutes(Prefs.darkFrom());
@@ -1686,7 +1690,12 @@ public class SettingsActivity extends Activity {
                     Prefs.setTemperature(UNITS[(at + dir + UNITS.length) % UNITS.length]);
                     break;
                 }
-                case 2: {
+                case LANDSCAPE_ROW: {
+                    int n = Landscape.COUNT + 1;   // Off, then each landscape
+                    Prefs.setLandscape((Prefs.landscape() + 1 + dir + n) % n - 1);
+                    break;
+                }
+                case THEME_ROW: {
                     int at = java.util.Arrays.asList(THEMES).indexOf(Prefs.theme());
                     Prefs.setTheme(THEMES[(at + dir + THEMES.length) % THEMES.length]);
                     SleepOverlay.update(getContext());   // the pill's glass follows
@@ -2907,6 +2916,9 @@ public class SettingsActivity extends Activity {
                 openPicker(focus + 1);
             } else if (screen == HOME_SETTINGS && pickScroll + focus == 0) {
                 openPicker(PICK_LANGUAGE);
+            } else if (screen == HOME_SETTINGS && full(pickScroll + focus) == LANDSCAPE_ROW) {
+                activity.startActivity(new Intent(activity, LandscapeActivity.class));   // a big preview of each
+                return;
             } else if (screen == HOME_SETTINGS && full(pickScroll + focus) == CITY_ROW) {
                 askCity();
                 return;

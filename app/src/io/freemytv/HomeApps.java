@@ -253,6 +253,13 @@ final class HomeApps {
                 it.logoDark = ownLogoCached(c, d[0] + "-dark");
                 it.logoScale = Float.parseFloat(d[5]);
             }
+            if (Prefs.landscape() >= 0) {   // a landscape's row shows the apps' own TV banners, where they have one
+                Bitmap banner = banner(c, pkg);
+                if (banner != null) {
+                    it.logo = it.logoDark = null;
+                    it.setTile(banner);
+                }
+            }
             items.add(it);
         }
         // The card of an input that left the shelf isn't kept (every MB counts on a 1 GB TV).
@@ -297,6 +304,16 @@ final class HomeApps {
             if (out.size() < FEW_APPS && !keys.contains(d[0]) && launchIntent(pm, d[2]) != null) {
                 keys.add(d[0]);
                 out.add(d[2]);
+            }
+        }
+        // A landscape's row always shows five banners: fewer known apps than that, the TV's other apps fill it.
+        if (Prefs.landscape() >= 0 && out.size() < 5) {
+            for (String[] app : launchable(c)) {
+                if (out.size() >= 5) break;
+                String pkg = app[0];
+                if (pkg.equals(c.getPackageName()) || HIDDEN.contains(pkg) || pkg.equals("com.android.tv.settings")
+                        || out.contains(pkg)) continue;
+                out.add(pkg);
             }
         }
         return out;
@@ -1569,6 +1586,16 @@ final class HomeApps {
         tile.setHasMipMap(true);
         TILES.put(cacheKey, tile);
         return tile;
+    }
+
+    /** The app's own banner alone (no logo or icon in its place), cached; null when it has none. */
+    private static synchronized Bitmap banner(Context c, String pkg) {
+        String key = "banner:" + pkg;
+        if (TILES.containsKey(key)) return TILES.get(key);
+        Bitmap b = bannerTile(c, pkg);
+        if (b != null) b.setHasMipMap(true);
+        TILES.put(key, b);
+        return b;
     }
 
     /** The app's official TV art (the Android TV banner), at the highest density the app has. */

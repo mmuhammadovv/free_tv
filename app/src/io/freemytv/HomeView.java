@@ -63,6 +63,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -270,6 +271,25 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private int shelfFirst;
     private int recentVersion;   // Recent.version when the shelf was last put in "Last opened first" order
     private final int shelfVisible;
+
+    // Landscape (Home Settings > Landscape, Landscape): a picture behind everything, a heading ("Thursday evening"),
+    // the clock, the weather and the music at the top right, five app banners in a row at the bottom, and All Apps
+    // below them (↓). Picks, Continue Watching and the shelf's glass aren't shown; the top buttons show only while
+    // focused (↑ from the banners). -1: the classic home screen.
+    private final int scenic = Prefs.landscape();
+    private static final int SCENIC_APPS = 5;
+    private static final float S_SIDE = 110, S_GAP = 32, S_BOTTOM = 130;
+    private Backdrop scenery;          // the landscape as this screen's background (built off the UI thread)
+    private int sceneryW, sceneryH;
+    private Paint sHead, sHeadItalic, sClock, sSub, sMusic, sMusicSub, sHint;
+    private String headTop = "", headBottom = "", weatherDate = "";
+    private int headHour = -1;
+    private final Paint coverPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private Bitmap coverFor;
+    private BitmapShader coverShader;
+    private LinearGradient coverPlain;
+    private final android.graphics.Matrix coverMatrix = new android.graphics.Matrix();
+    private String musicFor, musicFit;
 
     // Moving shelf apps or top buttons: hold OK, then ← → move it, OK drops it, Back cancels. The
     // lifted tile wiggles; the others slide to their new places (each slot's x offset is a spring that returns to 0).
@@ -699,7 +719,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         recs = Recs.get(a);
         playing = new NowPlaying.Watch(a, this::onPlaying);
         click = new Click(a);
-        shelfVisible = HomeApps.shelfVisible(a);
+        shelfVisible = scenic >= 0 ? SCENIC_APPS : HomeApps.shelfVisible(a);
         ui = a.getSharedPreferences("home-ui", Context.MODE_PRIVATE);
         tvInputs = (TvInputManager) a.getSystemService(Context.TV_INPUT_SERVICE);
         connectivity = (ConnectivityManager) a.getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -958,7 +978,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         // Sized to what they draw (the glass and its shadow; the grown tiles and their shadows): smaller layers are
         // cheaper for the GPU to composite on every frame of the drawer animation.
         measure(platter, width, Math.round(320 * kk));
-        measure(tiles, width, Math.round(270 * kk));
+        measure(tiles, width, Math.round((scenic >= 0 ? 380 : 270) * kk));   // a landscape's banners are bigger, with the hint under them
         measure(drawerLayer, width, Math.round(600 * kk));
         measure(sheetLayer, width, height);
         measure(menuLayer, width, height);
@@ -978,7 +998,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         place(heroLayer, -bleed, 0);
         place(status, statusWide ? 0 : width - status.getMeasuredWidth(), 0);
         place(platter, 0, Math.round(750 * kk));
-        place(tiles, 0, Math.round(790 * kk));
+        place(tiles, 0, Math.round((scenic >= 0 ? 700 : 790) * kk));
         place(drawerLayer, 0, Math.round(470 * kk));
         sheetLayer.layout(0, 0, width, height);
         menuLayer.layout(0, 0, width, height);
@@ -1037,6 +1057,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         layoutStatus();
         layoutDrawer();
         layoutLight();
+        drawScenery();
         hero = null;
         heroFrom = null;
         // No photo yet (or none at all, in Continue Watching): the glass reads the plain background from the first frame.
@@ -1044,6 +1065,35 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         updatePicks();
         motionDirty = true;
         wake();
+    }
+
+    /** Draws the landscape at the screen's size on its own thread, then shows it (once per size). */
+    private void drawScenery() {
+        if (scenic < 0 || (sceneryW == w && sceneryH == h) || w <= 0 || h <= 0) return;
+        sceneryW = w;
+        sceneryH = h;
+        final int width = Ui.LEGACY ? w / 2 : w, height = Ui.LEGACY ? h / 2 : h;   // older GPUs: half, scaled up
+        final Context app = getContext().getApplicationContext();
+        Thread t = new Thread(() -> {
+            Backdrop b = null;
+            try {
+                Bitmap bmp = Landscape.cached(app, scenic, width, height);
+                if (bmp != null) b = Backdrop.scenery(bmp);
+            } catch (RuntimeException | OutOfMemoryError e) {
+                AppLog.w("landscape: " + e.getClass().getSimpleName());
+            }
+            final Backdrop done = b;
+            handler.post(() -> {
+                if (done == null) return;
+                scenery = done;
+                if (!picksMode() && !continueMode()) showBackdrop(done);
+                heroDirty = true;
+                sky.invalidate();
+                wake();
+            });
+        }, "landscape");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void makePaints() {
@@ -1056,6 +1106,21 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         clockPaint = Ui.numbers(Ui.thin, 176 * k, 0xFFFFFFFF);
         clockPaint.setLetterSpacing(-0.01f);
         for (Paint p : new Paint[] {labelPaint, titlePaint, metaPaint, clockPaint}) p.setShadowLayer(22 * k, 0, 2 * k, 0x59000000);
+        boolean lit = Landscape.light(scenic);
+        int ink = lit ? 0xFF2A2430 : 0xFFF4EFEA, sub = lit ? 0xB82A2430 : 0xC7F4EFEA;
+        sHead = Ui.text(Ui.serif, 150 * k, ink);
+        sHead.setLetterSpacing(-0.033f);
+        sHeadItalic = Ui.text(Ui.serifItalic, 150 * k, Ui.alpha(ink, 0.85f));
+        sHeadItalic.setLetterSpacing(-0.033f);
+        sClock = Ui.numbers(Ui.serif, 96 * k, ink);
+        sClock.setLetterSpacing(-0.03f);
+        sSub = Ui.text(Ui.regular, 22 * k, sub);
+        sMusic = Ui.text(Ui.semibold, 21 * k, ink);
+        sMusicSub = Ui.text(Ui.regular, 21 * k, sub);
+        sHint = Ui.text(Ui.serifItalic, 21 * k, 0xB8F4EFEA);
+        headHour = -1;
+        coverPlain = null;
+        musicFor = null;
         lTitle = Ui.text(Ui.displaySemibold, 76 * k, L_INK);
         lTitle.setLetterSpacing(0.004f);
         lTab = Ui.text(Ui.medium, 30 * k, L_DIM);
@@ -1172,7 +1237,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             setUnderRecents(recents.covering());
         }
 
-        if (drawerMoving || sheetMoving || motionDirty) updateMotion();
+        if (drawerMoving || sheetMoving || motionDirty || scenic >= 0 && topMoving) updateMotion();
         // Opening and closing the drawer only moves the cached layers: redrawing the glass on every frame made the TV
         // drop frames (measured: ~50 ms of GPU per frame). The app tiles have no glass; the top buttons fade out as
         // they rise; the drawer is drawn resting in place; the glass shelf is redrawn once the drawer stops, so the
@@ -1258,6 +1323,16 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         float scale = 1.04f - 0.04f * s;
         sheetLayer.setScaleX(scale);
         sheetLayer.setScaleY(scale);
+        if (scenic >= 0) {
+            // A landscape scrolls like a page: the heading and the banners go up as All Apps comes up from below; the
+            // top buttons show only while one of them has the focus.
+            float page = s * h * 0.45f, focus = 0;
+            for (Spring sp : topFocus) focus = Math.max(focus, sp.value);
+            show(heroLayer, top, lift - page);
+            show(tiles, home, lift - page);
+            show(status, top * Ui.clamp(focus * 1.6f), lift + 190 * k);   // under the clock and the date
+            sheetLayer.setTranslationY((1 - s) * h * 0.35f);
+        }
     }
 
     /**
@@ -1308,6 +1383,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         clockMinute = minute;
         clockText = Ui.clock(now);
         dateText = Ui.date(now);
+        if (scenic >= 0) updateHeading();
         return true;
     }
 
@@ -1479,7 +1555,8 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
 
     /** Day or night right now (from the sun at your location); `animate`: with the transition. */
     private void checkNight(boolean animate) {
-        boolean want = data.isNight(System.currentTimeMillis());
+        // A landscape has its own light: dark text on a light one, white on a dark one, all day.
+        boolean want = scenic >= 0 ? !Landscape.light(scenic) : data.isNight(System.currentTimeMillis());
         if (want == nightTarget) return;
         nightTarget = want;
         if (animate && running) {
@@ -1784,9 +1861,14 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         // Tiles in the TV banners' own 16:9, so an app's art is never stretched; never taller than L_TILE_H. The glass
         // keeps its bottom edge, so with more apps it only gets lower.
         float tw = Math.min(L_TILE_H * 16f / 9 * k, (full - Math.max(0, n - 1) * gap) / Math.max(1, n));
+        if (scenic >= 0) {   // five big banners side by side, at the bottom (fewer keep the same size, centred)
+            gap = S_GAP * k;
+            tw = (w - 2 * S_SIDE * k - (SCENIC_APPS - 1) * gap) / SCENIC_APPS;
+            pad = 0;
+        }
         float th = tw * 9f / 16;
         float width = n * tw + Math.max(0, n - 1) * gap, left = (w - width) / 2f;
-        float top = (L_PLATTER_TOP + L_TILE_H) * k - th;
+        float top = scenic >= 0 ? h - S_BOTTOM * k - th : (L_PLATTER_TOP + L_TILE_H) * k - th;
         platterRect.set(left - pad, top, left + width + pad, top + th + 2 * pad);
         snap(platterRect);
         shelfFirst = Math.max(0, Math.min(shelfFirst, shelf.size() - n));
@@ -1818,7 +1900,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
 
     /** Shelf layer: the glass bar and its shadow (it only changes with the background). */
     private void drawPlatter(Canvas c) {
-        if (shelf.isEmpty()) return;
+        if (shelf.isEmpty() || scenic >= 0) return;   // a landscape's banners stand on it without glass
         float radius = (TILE_RADIUS + SHELF_PAD) * k;
         tmp.set(platterRect);
         tmp.offset(0, 18 * k);
@@ -2022,6 +2104,16 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             }
         }
         if (scrolls) c.restore();
+        if (scenic >= 0) {   // "All Apps ↓" under the banners
+            String hint = Ui.tr("All Apps");
+            float cx = w / 2f;
+            c.drawText(hint, cx - sHint.measureText(hint) / 2, h - 66 * k, sHint);
+            c.save();
+            c.rotate(90, cx, h - 38 * k);
+            Symbols.draw(getContext(), c, "chevron_right", cx, h - 38 * k, 26 * k, sHint.getColor());
+            c.restore();
+            return;
+        }
         // More apps than fit: a small arrow inside the glass's edge on each side that has more, where no tile reaches
         // even focused (inside the screen's safe area).
         float cy = platterRect.centerY(), size = 28 * k, inset = 14 * k;
@@ -2044,7 +2136,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         HomeApps.Item it = shelf.get(i);
         // Lifted to be moved: a little bigger than focused, with a deeper shadow.
         float l = !reorderTop && i == liftIndex ? Math.max(0, moveLift.value) : 0;
-        float f = tileFocus[i].value, fc = Ui.clamp(f), s = 1 + FOCUS_GROW * f + LIFT_GROW * l;
+        float f = tileFocus[i].value, fc = Ui.clamp(f), s = 1 + (scenic >= 0 ? 0.06f : FOCUS_GROW) * f + LIFT_GROW * l;   // big banners grow less
         RectF base = tileRects[i];
         float bw = base.width(), bh = base.height(), r0 = TILE_RADIUS * k;
         float cx = base.centerX(), cy = base.centerY();
@@ -3433,6 +3525,9 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
                     } else {
                         return;
                     }
+                } else if (scenic >= 0) {
+                    openSheet();   // a landscape: All Apps is below the banners
+                    return;
                 } else {
                     if (drawerItems.isEmpty()) return;
                     openDrawer();
@@ -3515,6 +3610,11 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         if (n == 0) return;
         int r = gridIndex / COLUMNS, col = gridIndex % COLUMNS;
         int rows = (n + COLUMNS - 1) / COLUMNS;
+        if (scenic >= 0 && dy < 0 && r == 0 && openFolder == null) {   // back up to the banners
+            closeSheet();
+            click.move();
+            return;
+        }
         int next = gridIndex;
         if (dx != 0) {
             int candidate = gridIndex + dx;
@@ -4546,6 +4646,11 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         if (!picksMode()) {
             // No picks on screen: no cards, and the plain gradient behind, or with the clock your photo if there is one.
             if (!cards.isEmpty()) cards = new ArrayList<>();
+            if (scenic >= 0) {   // the landscape, once it's drawn
+                if (scenery != null) showBackdrop(scenery);
+                heroDirty = true;
+                return;
+            }
             boolean own = clockMode() && Photos.homeOn(getContext());
             Backdrop b = own ? Photos.backdrop(getContext(), ownReady) : null;
             if (b != null || !own) showBackdrop(b);
@@ -4585,7 +4690,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
 
     /** Picks need a TMDB key: without one, "picks" shows the clock, like "nothing". */
     private boolean picksMode() {
-        return topMode.equals(Prefs.TOP_PICKS) && picksOn();
+        return scenic < 0 && topMode.equals(Prefs.TOP_PICKS) && picksOn();
     }
 
     /** The clock, the date and the weather: nothing at the top, or picks without a TMDB key. */
@@ -4604,7 +4709,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     }
 
     private boolean continueMode() {
-        return topMode.equals(Prefs.TOP_CONTINUE);
+        return scenic < 0 && topMode.equals(Prefs.TOP_CONTINUE);
     }
 
     /** What the top shows now (from reload, off the main thread) and, for Continue Watching, its list. */
@@ -5151,6 +5256,10 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
 
     private void drawLightTop(Canvas c) {
         applyTone();
+        if (scenic >= 0) {
+            drawScenicTop(c);
+            return;
+        }
         if (clockMode()) {
             titleRight = 0;
             drawClock(c);
@@ -5205,6 +5314,100 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         for (int i = 0; i < slots; i++) if (i != top) drawLightCard(c, i);
         if (top >= 0) drawLightCard(c, top);
         if (HomeData.coinCount() > 0 || playingTab != null) drawQuotes(c);
+    }
+
+    /** The landscape's top: the heading at the left; the clock, the weather and the music at the right. */
+    private void drawScenicTop(Canvas c) {
+        if (sHead == null) return;
+        float left = S_SIDE * k, right = w - S_SIDE * k;
+        c.drawText(headTop, left - Ui.leftBearing(sHead, headTop), 208 * k, sHead);
+        if (!headBottom.isEmpty()) c.drawText(headBottom, left - Ui.leftBearing(sHeadItalic, headBottom), 337 * k, sHeadItalic);
+        c.drawText(clockText, right - sClock.measureText(clockText), 166 * k, sClock);
+        HomeData.Weather wx = data.weather;
+        String line = !Prefs.weather() || Double.isNaN(wx.temp) ? weatherDate : HomeData.degrees(wx.temp) + " · " + weatherDate;
+        c.drawText(line, right - sSub.measureText(line), 215 * k, sSub);
+        String title = playing.text == null ? null : playing.title;
+        if (title == null || title.isEmpty()) return;
+        // The music: a round cover, then the title and the artist (no app name, no time).
+        float size = 52 * k, cy = 270 * k, base = cy + Ui.halfCap(sMusic);
+        String who = playing.artist == null || playing.artist.equals(title) ? "" : "  ·  " + playing.artist;
+        if (!title.equals(musicFor)) {   // cut to fit once per title, not on every frame
+            musicFor = title;
+            fitPaint.set(sMusic);
+            musicFit = TextUtils.ellipsize(title, fitPaint, 640 * k, TextUtils.TruncateAt.END).toString();
+        }
+        title = musicFit;
+        float whoW = who.isEmpty() ? 0 : sMusicSub.measureText(who), titleW = sMusic.measureText(title);
+        float x = right - whoW;
+        if (!who.isEmpty()) c.drawText(who, x, base, sMusicSub);
+        x -= titleW;
+        c.drawText(title, x, base, sMusic);
+        float ccx = x - 16 * k - size / 2;
+        Bitmap art = playing.art;
+        if (art != null && !art.isRecycled()) {
+            if (art != coverFor) {
+                coverFor = art;
+                coverShader = new BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            }
+            float sc = size / Math.min(art.getWidth(), art.getHeight());
+            coverMatrix.setScale(sc, sc);
+            coverMatrix.postTranslate(ccx - art.getWidth() * sc / 2, cy - art.getHeight() * sc / 2);
+            coverShader.setLocalMatrix(coverMatrix);
+            coverPaint.setShader(coverShader);
+        } else {
+            // No cover: a soft disc in the landscape's tones (a gradient from its top left, moved to where it's drawn).
+            if (coverPlain == null) {
+                boolean lit = Landscape.light(scenic);
+                coverPlain = new LinearGradient(-size / 2, -size / 2, size / 2, size / 2, lit ? 0xFFB9A3B6 : 0xFF6E6A86,
+                        lit ? 0xFF6E6478 : 0xFF2E2C3E, Shader.TileMode.CLAMP);
+            }
+            coverMatrix.setTranslate(ccx, cy);
+            coverPlain.setLocalMatrix(coverMatrix);
+            coverPaint.setShader(coverPlain);
+        }
+        tmp.set(ccx - size / 2, cy - size / 2 + 6 * k, ccx + size / 2, cy + size / 2 + 6 * k);
+        shadow.setColor(0x40000000);
+        shadows.draw(c, tmp, size / 2, 16 * k, shadow);
+        c.drawCircle(ccx, cy, size / 2, coverPaint);
+        coverPaint.setShader(null);
+    }
+
+    /** "Thursday evening" in two lines (the pattern's first word, then the rest), and the date for the weather line. */
+    private void updateHeading() {
+        Calendar cal = Calendar.getInstance();
+        int hour = cal.get(Calendar.HOUR_OF_DAY), stamp = cal.get(Calendar.DAY_OF_YEAR) * 100 + hour;
+        if (stamp == headHour && Ui.generation == headGeneration) return;
+        headHour = stamp;
+        headGeneration = Ui.generation;
+        String day = weekdayOf(cal.get(Calendar.DAY_OF_WEEK));
+        String whole = (hour >= 5 && hour < 12 ? Ui.trf("headline|{day} morning", "day", day)
+                : hour >= 12 && hour < 17 ? Ui.trf("headline|{day} afternoon", "day", day)
+                : hour >= 17 && hour < 23 ? Ui.trf("headline|{day} evening", "day", day)
+                : Ui.trf("headline|{day} night", "day", day)).trim();
+        int space = whole.indexOf(' ');
+        if (space > 0) {
+            headTop = whole.substring(0, space);
+            headBottom = whole.substring(space + 1).trim();
+        } else {
+            headTop = whole;
+            headBottom = "";
+        }
+        headTop = headTop.substring(0, 1).toUpperCase(Ui.locale()) + headTop.substring(1);
+        weatherDate = Ui.datePattern("format|MMMM d").format(cal.getTimeInMillis());
+    }
+
+    private int headGeneration = -1;
+    /** The weekday as the headline takes it ("четверга" in "Вечер четверга"). */
+    private static String weekdayOf(int dayOfWeek) {
+        switch (dayOfWeek) {
+            case Calendar.MONDAY: return Ui.tr("weekday-of|Monday");
+            case Calendar.TUESDAY: return Ui.tr("weekday-of|Tuesday");
+            case Calendar.WEDNESDAY: return Ui.tr("weekday-of|Wednesday");
+            case Calendar.THURSDAY: return Ui.tr("weekday-of|Thursday");
+            case Calendar.FRIDAY: return Ui.tr("weekday-of|Friday");
+            case Calendar.SATURDAY: return Ui.tr("weekday-of|Saturday");
+            default: return Ui.tr("weekday-of|Sunday");
+        }
     }
 
     private boolean picksOn() {
@@ -5410,6 +5613,12 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             case Z_SHELF:
                 // Up from an empty shelf too: move()'s older zones (the hero, the corner capsule) aren't drawn any more.
                 if (dy >= 0) return false;
+                if (scenic >= 0) {   // a landscape: up shows the top buttons
+                    if (lightButtons.isEmpty()) return true;
+                    zone = Z_TOP;
+                    topIndex = 3;
+                    break;
+                }
                 if (!picksMode()) {
                     // No tabs or picks: up goes to what you were watching, or to the corner buttons.
                     if (continueMode() && !watching.isEmpty()) {

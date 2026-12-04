@@ -23,8 +23,10 @@ final class BackupRules {
             "topButtons", "inputsOrder", "inputsHidden"));
     static final List<String> CHOICES = Collections.unmodifiableList(Arrays.asList("language", "temperature", "theme",
             "clock", "topContent", "recents", "powerOn", "forecast", "cards", "sleepPlace", "darkFrom", "darkUntil",
-            "blur"));
+            "blur", "landscape"));
     static final int COINS = 10;
+    /** How many landscapes the home screen has (Landscape.COUNT; this file is tested alone, so the number is here). */
+    static final int LANDSCAPES = 30;
     /** A coin row in dollars (#486): only Bitcoin, Ethereum and Solana have one; "" is the TV's currency. */
     static final int COIN_UNITS = 3;
 
@@ -58,6 +60,7 @@ final class BackupRules {
             case "language": return value instanceof String && (value.equals("auto") || languages.contains(value));
             case "temperature": return one(value, "auto", "C", "F");
             case "theme": return one(value, "auto", "light", "dark", "schedule");
+            case "landscape": return value instanceof Integer && (Integer) value >= -1 && (Integer) value < LANDSCAPES;   // the home screen's landscape
             case "blur": return value instanceof Integer && (Integer) value >= 0 && (Integer) value <= 2;   // Background blur
             case "darkFrom": case "darkUntil":   // Theme > Schedule's two times, in minutes of the day
                 return value instanceof Integer && (Integer) value >= 0 && (Integer) value < 1440;

@@ -354,6 +354,11 @@ final class Prefs {
 
     static void setBlur(int v) { put("blur", v); }
 
+    /** The home screen's landscape (Landscape, 0 to COUNT - 1), or -1 for the classic home screen. Misty hills at first. */
+    static int landscape() { return Math.max(-1, Math.min(Landscape.COUNT - 1, sp().getInt("landscape", Landscape.DEFAULT))); }
+
+    static void setLandscape(int v) { put("landscape", v); }
+
     // MARK: - City
 
     static String city() { return sp().getString("city", Place.city()).trim(); }
