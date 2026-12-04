@@ -282,6 +282,9 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private Backdrop scenery;          // the landscape as this screen's background (built off the UI thread)
     private int sceneryW, sceneryH;
     private Paint sHead, sHeadItalic, sClock, sSub, sMusic, sMusicSub, sHint;
+    private final Paint musicPill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** Where the music line was last drawn (with its pill): the app opens from there. */
+    private final RectF musicBox = new RectF();
     private String headTop = "", headBottom = "", weatherDate = "";
     private int headHour = -1;
     private final Paint coverPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -1327,11 +1330,10 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         if (scenic >= 0) {
             // A landscape scrolls like a page: the heading and the banners go up as All Apps comes up from below; the
             // top buttons show only while one of them has the focus.
-            float page = s * h * 0.45f, focus = 0;
-            for (Spring sp : topFocus) focus = Math.max(focus, sp.value);
+            float page = s * h * 0.45f;
             show(heroLayer, top, lift - page);
             show(tiles, home, lift - page);
-            show(status, top * Ui.clamp(focus * 1.6f), lift + 190 * k);   // under the clock and the date
+            show(status, 0, lift);   // no top buttons on a landscape: they're first in All Apps
             sheetLayer.setTranslationY((1 - s) * h * 0.35f);
         }
     }
@@ -1975,6 +1977,10 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private void onPlaying() {
         fitPlaying();
         heroDirty = true;
+        if (scenic >= 0 && zone == Z_HERO && !musicShown()) {   // the line went: the focus goes back to the banners
+            zone = Z_SHELF;
+            retarget(false);
+        }
         wake();
         // Only a new title bounces the bars and is said to TalkBack: not a subtitle some players rewrite every second (the
         // time), and not the same title again when the screen shows.
@@ -2818,6 +2824,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private boolean inputsOnResume;
 
     private void openInputs() {
+        if (sheetOpen) closeSheet();   // from All Apps (a landscape's home screen has no Inputs button)
         openDrawer();
         for (int i = 0; i < drawerItems.size(); i++) {
             if (drawerItems.get(i).kind == HomeApps.INPUT) {
@@ -3056,7 +3063,8 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             final List<HomeApps.Item> recent = from != null ? Recent.order(c, from) : null;
             final List<HomeApps.Item> st = statusList(c);
             final List<HomeApps.Item> d = drawerList(c);
-            final List<HomeApps.Item> o = apps ? HomeApps.groupFolders(HomeApps.others(c)) : null;
+            final List<HomeApps.Item> o = !apps ? null : scenic >= 0 ? HomeApps.scenicOthers(c)   // with the buttons, none above
+                    : HomeApps.groupFolders(HomeApps.others(c));
             final List<HomeApps.Item> top = apps || cvteNew ? HomeApps.topButtons(c) : null;   // they change with Prefs too
             // Only read when it's shown: with the picks or the clock, Continue Watching costs nothing.
             final String mode = Prefs.topContent();
@@ -3680,6 +3688,9 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             if (others.isEmpty()) return;
             it = others.get(gridIndex);
             r = focusedCell;
+        } else if (zone == Z_HERO && scenic >= 0) {
+            pressMusic();
+            return;
         } else if (zone == Z_HERO) {
             Recs.Pick p = currentPick();
             if (p == null || p.pkg == null) return;
@@ -5339,11 +5350,18 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         }
         title = musicFit;
         float whoW = who.isEmpty() ? 0 : sMusicSub.measureText(who), titleW = sMusic.measureText(title);
-        float x = right - whoW;
-        if (!who.isEmpty()) c.drawText(who, x, base, sMusicSub);
-        x -= titleW;
+        float x = right - whoW - titleW, ccx = x - 16 * k - size / 2;
+        // Focused (up from the banners): a soft pill behind it all; OK plays it again or opens its app.
+        musicBox.set(ccx - size / 2 - 12 * k, cy - size / 2 - 10 * k, right + 22 * k, cy + size / 2 + 10 * k);
+        float f = Ui.clamp(heroFocus.value);
+        if (f > 0.01f) {
+            boolean lit = Landscape.light(scenic);
+            musicPill.setColor(Ui.alpha(0xFFFFFFFF, (lit ? 0.62f : 0.18f) * f));
+            float r = musicBox.height() / 2;
+            c.drawRoundRect(musicBox, r, r, musicPill);
+        }
+        if (!who.isEmpty()) c.drawText(who, right - whoW, base, sMusicSub);
         c.drawText(title, x, base, sMusic);
-        float ccx = x - 16 * k - size / 2;
         Bitmap art = playing.art;
         if (art != null && !art.isRecycled()) {
             if (art != coverFor) {
@@ -5371,6 +5389,11 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         shadows.draw(c, tmp, size / 2, 16 * k, shadow);
         c.drawCircle(ccx, cy, size / 2, coverPaint);
         coverPaint.setShader(null);
+        if (f > 0.01f && !playing.live) {   // paused: OK plays it
+            musicPill.setColor(Ui.alpha(0xFF000000, 0.35f * f));
+            c.drawCircle(ccx, cy, size / 2, musicPill);
+            Symbols.draw(getContext(), c, "play", ccx + 2 * k, cy, 26 * k, Ui.alpha(0xFFFFFFFF, f));
+        }
     }
 
     /** "Thursday evening" in two lines (the pattern's first word, then the rest), and the date for the weather line. */
@@ -5614,10 +5637,9 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             case Z_SHELF:
                 // Up from an empty shelf too: move()'s older zones (the hero, the corner capsule) aren't drawn any more.
                 if (dy >= 0) return false;
-                if (scenic >= 0) {   // a landscape: up shows the top buttons
-                    if (lightButtons.isEmpty()) return true;
-                    zone = Z_TOP;
-                    topIndex = 3;
+                if (scenic >= 0) {   // a landscape: up goes to the music line (no buttons above: they're in All Apps)
+                    if (!musicShown()) return true;
+                    zone = Z_HERO;
                     break;
                 }
                 if (!picksMode()) {
@@ -5691,12 +5713,46 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
                     return true;
                 }
                 break;
+            case Z_HERO:
+                if (scenic < 0) return false;
+                if (dy <= 0) return true;   // the music line is alone on its row
+                zone = Z_SHELF;
+                break;
             default:
                 return false;
         }
         retarget(false);
         click.move();
         return true;
+    }
+
+    /** A landscape's music line shows, with an app to go back to. */
+    private boolean musicShown() {
+        return playing.text != null && playing.pkg != null && playing.title != null && !playing.title.isEmpty();
+    }
+
+    /** OK on the music line: playing, its app opens; paused or remembered, it plays again (or its app opens). */
+    private void pressMusic() {
+        final String pkg = playing.pkg;
+        if (pkg == null) return;
+        click.open();
+        Runnable open = () -> {
+            if (!running) return;
+            String label = pkg;
+            try {
+                PackageManager pm = getContext().getPackageManager();
+                label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+            } catch (PackageManager.NameNotFoundException ignored) {
+                // no name to show: the package's
+            }
+            HomeApps.Item it = HomeApps.app(pkg, label);
+            if (!HomeApps.open(activity, it, this, Math.round(musicBox.left), Math.round(musicBox.top),
+                    Math.max(1, Math.round(musicBox.width())), Math.max(1, Math.round(musicBox.height())))) {
+                showToast(Ui.trf("Couldn't open {app}.", "app", label));
+            }
+        };
+        if (playing.live) open.run();
+        else playing.resume(open);
     }
 
     private static int nearest(RectF[] rects, int count, float x) {

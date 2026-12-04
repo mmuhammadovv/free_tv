@@ -409,7 +409,8 @@ entries; its system pieces are in `PROTECTED`. USB debugging opens ADB on 5555 t
   while Home Settings > Posters with ratings isn't Off: the posters' images, by TMDB id, with RPDB's shared free keys (`RPDB_FREE`) or the person's own; a poster that doesn't load is TMDB's for the next hour, `Data.posterFailed`), your Plex
   server (with a `plex_url`), your Immich server (with `immich_server` and its key), Trakt (with a `trakt_client_id`,
   once the person signs in on the TV), Plex's account and your Plex server (once the person signs in to Plex on the
-  TV), TVmaze (LG and Samsung, only with Home Settings' *Picks without a key* on, `Prefs.keylessPicks`, off by default,
+  TV), Apple's iTunes Search (`itunes.apple.com`, the picture through `NetPicture`: a song's cover by its title and
+  artist, only for the Now Playing line where the TV never lets apps see the players, `CoverArt`; the owner's OK), TVmaze (LG and Samsung, only with Home Settings' *Picks without a key* on, `Prefs.keylessPicks`, off by default,
   and no TMDB key: `fetchMaze` in `web/data.js`, shows only, pictures only from static.tvmaze.com and never past 1920
   wide on a `lite` TV) and GitHub's releases (Updates): new sources (such as Stremio) must not add network calls
   without the owner's OK.
@@ -708,6 +709,11 @@ entries; its system pieces are in `PROTECTED`. USB debugging opens ADB on 5555 t
   Free My TV mode allows nothing. `HomeMode` sets it, under the `RUN` lock, to what the widget says at that moment (so
   quick toggles and a revert can't cross), `verifyNow` does the same after a boot or an update, and a screen that finds
   it on but not allowed asks once.
+  Low-RAM TVs (`ro.config.low_ram`: a Z6 box, Android 10) never allow a listener: `allow_listener` answers nothing and
+  changes nothing. There, in Free My TV mode, the screen reads `dumpsys media_session` through the TV's ADB every 10 s
+  while it shows (`SessionDump`, `tests/SessionDumpTest.java`: title and artist, no cover; `CoverArt` finds one), and
+  the row stays available. On a landscape, ↑ from the banners focuses the line: OK opens a playing song's app, or plays
+  a paused one again (`Watch.resume`: Play goes through ADB only when the session that last played is that app's).
   It unbinds itself as soon as it connects (the permission is all it's for), and the home screen and the screensaver
   watch the sessions only while they show. The line is cut to fit when the title changes, never while drawing; the
   home screen's bars bounce again only for a new title (`Watch.title`), and TalkBack announces it then.

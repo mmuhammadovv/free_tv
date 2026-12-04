@@ -79,7 +79,8 @@ public class NowPlaying extends NotificationListenerService {
 
     /**
      * The last music any app played (a session whose metadata names an artist: films and channels don't), kept in
-     * last-music.txt as "title\nartist\napp" so the line still shows it once the player stopped or closed its session.
+     * last-music.txt as "title\nline\nartist\npackage" so the line still shows it once the player stopped or closed its
+     * session, and OK on it can go back to that app.
      */
     private static final String LAST_FILE = "last-music.txt", LAST_ART = "last-music.png";
     private static final int COVER = 128;
@@ -116,7 +117,9 @@ public class NowPlaying extends NotificationListenerService {
         /** The artist alone (null when the app names none) and the cover, at most COVER px (null without one). */
         volatile String artist;
         volatile Bitmap art;
-        private volatile String lastText, lastTitle, lastArtist;
+        /** The app of what the line shows (playing, or the last music): OK on the line goes back to it. */
+        volatile String pkg;
+        private volatile String lastText, lastTitle, lastArtist, lastPkg;
         private volatile Bitmap lastArt;
         private String saved;   // what last-music.txt holds, so the same track isn't written again
         private boolean savedArt;
@@ -124,6 +127,7 @@ public class NowPlaying extends NotificationListenerService {
         /** Not allowed to see the players, but the TV's ADB answers: `dumpsys media_session`, every 10 s on screen. */
         private boolean dumping;
         private SessionDump.Track dumped;
+        private Bitmap dumpedArt;   // its cover, from CoverArt
         private int dumpRound;
         private boolean dumpFailedLogged;
         private final Runnable poll = this::pollDump;
@@ -171,6 +175,8 @@ public class NowPlaying extends NotificationListenerService {
                 } catch (java.io.IOException | RuntimeException e) {
                     ok = false;
                 }
+                // The dump has no cover: Apple's catalogue, by title and artist (kept, so asked once per song).
+                final Bitmap cover = t == null ? null : CoverArt.find(context, t.title, t.artist);
                 final SessionDump.Track found = t;
                 final boolean worked = ok;
                 handler.post(() -> {
@@ -179,9 +185,59 @@ public class NowPlaying extends NotificationListenerService {
                         dumpFailedLogged = true;
                         AppLog.w("now playing: ADB didn't answer");   // never the titles
                     }
-                    if (worked) dumped = found;
+                    if (worked) {
+                        dumped = found;
+                        dumpedArt = cover;
+                    }
                     update();
                     handler.postDelayed(poll, worked ? 10_000 : 60_000);
+                });
+            });
+        }
+
+        /**
+         * OK on the line while it shows music that isn't playing: plays it again where the app still holds it (its
+         * session, paused), and the home screen stays. Else `open` runs (the app opens, on its last screen).
+         */
+        void resume(Runnable open) {
+            final String target = pkg;
+            if (target == null) return;
+            for (MediaController mc : controllers) {
+                if (!mc.getPackageName().equals(target)) continue;
+                PlaybackState st = mc.getPlaybackState();
+                int state = st == null ? PlaybackState.STATE_NONE : st.getState();
+                if (state == PlaybackState.STATE_PAUSED || state == PlaybackState.STATE_STOPPED) {
+                    mc.getTransportControls().play();
+                    return;
+                }
+            }
+            if (!dumping) {
+                open.run();
+                return;
+            }
+            // Through the TV's ADB: Play goes to the session that last played, so only when that's this app's.
+            final String own = context.getPackageName();
+            ADB.execute(() -> {
+                boolean played = false;
+                try (Adb adb = Adb.connect(context, 3_000, null)) {
+                    SessionDump.Track before = SessionDump.parse(adb.shell("dumpsys media_session"), own);
+                    if (before != null && !before.playing && target.equals(before.pkg)) {
+                        adb.shell("cmd media_session dispatch play");
+                        SystemClock.sleep(1500);
+                        SessionDump.Track after = SessionDump.parse(adb.shell("dumpsys media_session"), own);
+                        played = after != null && after.playing && target.equals(after.pkg);
+                    }
+                } catch (java.io.IOException | RuntimeException e) {
+                    played = false;
+                }
+                final boolean ok = played;
+                handler.post(() -> {
+                    if (!ok) {
+                        open.run();
+                    } else if (dumping) {   // the line shows it playing at once
+                        handler.removeCallbacks(poll);
+                        pollDump();
+                    }
                 });
             });
         }
@@ -211,7 +267,7 @@ public class NowPlaying extends NotificationListenerService {
         }
 
         private void update() {
-            String now = null, nowTitle = null, nowArtist = null;
+            String now = null, nowTitle = null, nowArtist = null, nowPkg = null;
             Bitmap nowArt = null;
             boolean remembered = false;
             for (MediaController mc : controllers) {   // most recent first
@@ -230,6 +286,7 @@ public class NowPlaying extends NotificationListenerService {
                     nowTitle = now == null ? null : TextUtils.isEmpty(t) ? mc.getPackageName() : t.toString().trim();
                     nowArtist = artistOf(m);
                     nowArt = cover(m);
+                    nowPkg = mc.getPackageName();
                     break;
                 }
             }
@@ -238,12 +295,13 @@ public class NowPlaying extends NotificationListenerService {
                 String line = d.title + " · " + d.artist;
                 String app = label(d.pkg);
                 if (!app.isEmpty()) line += " · " + app;
-                if (!remembered) keep(d.title, line, d.artist, null);
+                if (!remembered) keep(d.title, line, d.artist, dumpedArt, d.pkg);
                 if (d.playing) {
                     now = line;
                     nowTitle = d.title;
                     nowArtist = d.artist;
-                    nowArt = null;
+                    nowArt = dumpedArt;
+                    nowPkg = d.pkg;
                 }
             }
             boolean isLive = now != null;
@@ -252,10 +310,12 @@ public class NowPlaying extends NotificationListenerService {
                 nowTitle = lastTitle;
                 nowArtist = lastArtist;
                 nowArt = lastArt;
+                nowPkg = lastPkg;
             }
             if (Objects.equals(now, text) && isLive == live && nowArt == art) return;
             title = nowTitle;
             artist = nowArtist;
+            pkg = nowPkg;
             art = nowArt;
             text = now;
             live = isLive;
@@ -271,17 +331,18 @@ public class NowPlaying extends NotificationListenerService {
             if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(t)) return false;
             String line = describe(mc);
             if (line == null) return false;
-            keep(t.toString().trim(), line, artist, cover(m));
+            keep(t.toString().trim(), line, artist, cover(m), mc.getPackageName());
             return true;
         }
 
         /** Keeps a track as the last music, in memory and in last-music.txt (its cover beside it, when there's one). */
-        private void keep(String title, String line, String artist, Bitmap cover) {
+        private void keep(String title, String line, String artist, Bitmap cover, String app) {
             lastText = line;
             lastTitle = title;
             lastArtist = artist;
-            if (cover != null || !(lastTitle + "\n" + line + "\n" + artist).equals(saved)) lastArt = cover;
-            final String body = lastTitle + "\n" + line + "\n" + artist;
+            lastPkg = app;
+            final String body = lastTitle + "\n" + line + "\n" + artist + "\n" + (app == null ? "" : app);
+            if (cover != null || !body.equals(saved)) lastArt = cover;
             if (!body.equals(saved) || (cover != null && !savedArt)) {   // the cover often comes a moment after the title
                 saved = body;
                 savedArt = cover != null;
@@ -325,6 +386,7 @@ public class NowPlaying extends NotificationListenerService {
                 String[] lines = body.split("\n");
                 if (lines.length < 2 || lines[0].isEmpty() || lines[1].isEmpty()) return;
                 final String t = lines[0], line = lines[1], who = lines.length > 2 ? lines[2] : null;
+                final String app = lines.length > 3 && !lines[3].isEmpty() ? lines[3] : null;   // older files: none
                 final Bitmap cover = BitmapFactory.decodeFile(new File(context.getFilesDir(), LAST_ART).getPath());
                 handler.post(() -> {
                     if (lastText != null) return;   // a player named one first
@@ -333,6 +395,7 @@ public class NowPlaying extends NotificationListenerService {
                     lastText = line;
                     lastArtist = who;
                     lastArt = cover;
+                    lastPkg = app;
                     update();
                 });
             });

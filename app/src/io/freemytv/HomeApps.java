@@ -1001,6 +1001,33 @@ final class HomeApps {
         return items;
     }
 
+    /**
+     * All Apps on a landscape's home screen, which has no buttons above: first what they open (the top buttons the TV
+     * can use: Live TV, HDMI Inputs, Settings...) and the TV's own settings, then the apps as usual.
+     */
+    static List<Item> scenicOthers(Context c) {
+        List<Item> out = new ArrayList<>();
+        boolean ports = false;
+        for (Item it : allInputs(c)) ports |= it.kind == INPUT;
+        for (Item b : topButtons(c)) {
+            if (TOP_LIVE.equals(b.key) && liveTv(c) == null && liveButtonInput(c) == null) continue;
+            if (TOP_INPUTS.equals(b.key) && !ports) continue;
+            b.setTile(symbolTile(c, "top:" + b.key, b.symbol));
+            out.add(b);
+        }
+        Item tv = tvSettings();
+        tv.setTile(symbolTile(c, "tv-settings", "tv_settings"));
+        out.add(tv);
+        boolean ours = false;
+        for (Item it : out) ours |= it.kind == SETTINGS;
+        for (Item it : groupFolders(others(c))) {
+            if (it.kind == SETTINGS && ours) continue;   // Free My TV's settings are first already
+            if ("com.android.tv.settings".equals(it.pkg)) continue;   // TV Settings, above
+            out.add(it);
+        }
+        return out;
+    }
+
     private static Item special(Context c, int kind, String key, String label, String symbol) {
         Item it = shortcut(kind, key, label, symbol);
         it.setTile(symbolTile(c, key, symbol));
