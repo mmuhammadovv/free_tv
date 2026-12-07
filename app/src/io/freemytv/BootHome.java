@@ -12,9 +12,25 @@ final class BootHome {
         return getprop != null && getprop.trim().equals("1");
     }
 
-    /** On such a TV, with the stock launcher off, nothing of ours would answer the boot: it would stop at its logo. */
+    /**
+     * On such a TV, with the stock launcher off, nothing of ours would answer the boot: it would stop at its logo. Such a
+     * TV is one whose property says so, or one where another app's home answers COMMON_HOME: a CVTE MediaTek set
+     * (m7332, Android 9, launcher com.cvte.tv.launcher.space) had no property, its Home button sent a plain HOME, and it
+     * still stopped at its logo at the first restart after the switch.
+     */
     static boolean stalls(String getprop, String queryOutput, String homeActivity) {
-        return flagged(getprop) && !ready(queryOutput, homeActivity);
+        return (flagged(getprop) || othersAnswer(queryOutput, homeActivity)) && !ready(queryOutput, homeActivity);
+    }
+
+    /** The query lists an activity of another package (`packageName=` lines): that firmware uses COMMON_HOME. */
+    static boolean othersAnswer(String queryOutput, String homeActivity) {
+        if (queryOutput == null || homeActivity == null) return false;
+        String own = homeActivity.substring(0, Math.max(0, homeActivity.lastIndexOf('.')));
+        for (String line : queryOutput.split("\n")) {
+            String t = line.trim();
+            if (t.startsWith("packageName=") && !t.substring(12).trim().equals(own)) return true;
+        }
+        return false;
     }
 
     /**

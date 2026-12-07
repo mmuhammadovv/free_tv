@@ -27,7 +27,9 @@ before you do it, and let them do the taps on the TV.
   the boot check or an update takes one already in Free My TV mode back to *Original*. CVTE firmware that starts its
   Home as `MAIN + HOME + COMMON_HOME` (`ro.CVT_EN_COMMON_HOME_INTENT=1`, read through the TV's ADB) is refused the same
   way (`HomeMode.bootStalls`, `BootHome`): with its launcher off nothing answers before the first unlock, and an HQ
-  Screen HQS32NKHM stopped at its logo with ADB closed (#574). A Home of ours that answers there must ship turned off
+  Screen HQS32NKHM stopped at its logo with ADB closed (#574). A CVTE MediaTek set without that property (m7332, Android 9, `com.cvte.tv.launcher.space`;
+  its Home button sent a plain HOME) stopped at its logo too, so any TV where another app's Home answers `COMMON_HOME`
+  is refused the same way (`BootHome.othersAnswer`). A Home of ours that answers there must ship turned off
   and be turned on only on those boards: `HomeActivity` itself made `directBootAware` outranks Android's FallbackHome at
   every start of every TV with file-based encryption, in *Original* mode too (#576, #578). On a phone (`HomeMode.phone`:
   telephony, no leanback, not in TV mode) the settings say the APK goes on the TV, and the switch refuses. On Amazon Fire TV (Fire OS: `HomeMode.AMAZON`), Amazon's launcher keeps the Home button (`priority=950`

@@ -90,9 +90,8 @@ final class HomeMode {
 
     /** Asked through the TV's ADB, whose shell reads every property: without its own home screen this TV wouldn't start. */
     private static boolean bootStalls(Adb adb) throws IOException {
-        String flag = adb.shell("getprop " + BOOT_HOME_FLAG);
-        if (!BootHome.flagged(flag)) return false;   // every other TV: one short answer, nothing else asked
-        return BootHome.stalls(flag, adb.shell(BOOT_HOME_QUERY), PKG + ".HomeActivity");
+        // Both asked on every TV: a CVTE set without the property stalled too, and only the query tells it apart.
+        return BootHome.stalls(adb.shell("getprop " + BOOT_HOME_FLAG), adb.shell(BOOT_HOME_QUERY), PKG + ".HomeActivity");
     }
 
     /** Huawei's TVs and boxes, and anything on HarmonyOS (Huawei's BuildEx says so). */
@@ -880,7 +879,7 @@ final class HomeMode {
         try (Adb adb = connect(c, s)) {
             // CVTE's boot (#574): asked first, before anything is saved or turned off. The same words as BRICKS.
             if (bootStalls(adb)) {
-                AppLog.w("the switch refused: this TV starts its Home with " + BOOT_HOME_FLAG + ", which only its own launcher answers");
+                AppLog.w("the switch refused: this TV's own launcher answers COMMON_HOME, which starts it at boot");
                 done(c, bricksText());
                 return;
             }

@@ -52,7 +52,12 @@ public class BootHomeTest {
         check("a flagged TV stalls once nothing answers", BootHome.stalls("1\n", none, home));
         check("a flagged TV stalls when the query gave nothing", BootHome.stalls("1\n", "", home));
         check("a flagged TV doesn't stall once ours answers before the unlock", !BootHome.stalls("1\n", stockOnly + real, home));
-        check("any other TV never stalls, whatever the query says", !BootHome.stalls("\n", none, home));
+        check("a TV with nothing answering COMMON_HOME never stalls", !BootHome.stalls("\n", none, home));
+        String space = "1 activities found:\n  Activity #0:\n    ActivityInfo:\n      name=com.cvte.tv.launcher.space.MainActivity\n"
+                + "      packageName=com.cvte.tv.launcher.space\n      enabled=true exported=true directBootAware=false\n";
+        check("an unflagged CVTE set whose launcher answers COMMON_HOME stalls", BootHome.stalls("\n", space, home));
+        check("one of ours alone is not another app", !BootHome.othersAnswer(real.replace("directBootAware=true", "directBootAware=false"), home));
+        check("an unflagged set doesn't stall once ours answers before the unlock", !BootHome.stalls("\n", space + real, home));
         check("any other TV never stalls without a query", !BootHome.stalls("", null, home));
 
         if (failures > 0) {
